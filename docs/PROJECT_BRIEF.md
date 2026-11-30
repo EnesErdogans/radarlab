@@ -28,7 +28,7 @@ Why two implementations: Python is the reference for research/paper/real data; T
 
 ## Binding conventions (both implementations MUST follow)
 - c = 299792458 m/s. SI units everywhere internally (m, s, Hz, rad). UI may show km/h, deg, MHz/µs.
-- Coordinates: radar at origin, boresight +y, x to the right, z up. Azimuth θ = atan2(x, y) (positive to the right). Elevation φ = atan2(z, hypot(x,y)).
+- Coordinates: radar at origin, boresight +y, x to the right, z up. Azimuth θ = atan2(x, y) (positive to the right). Elevation φ = atan2(z, hypot(x,y)). *[Rev 2: this is now the radar frame M; scenes live in world W with a mount pose — see REVISION 2 §R2.1]*
 - Radial velocity vr = d|p|/dt; **positive = receding** (moving away).
 - Config fields (names identical in py/ts, camelCase in TS, snake_case in Python):
   fc, slope [Hz/s], fs [Hz], nSamples N, adcStartTime [s] (default 0), chirpPeriod Tc [s] (ramp+idle, per TX), nChirps M (per TX per frame), txPos / rxPos (element x-positions in wavelengths; optional z), framePeriod [s], iqMode 'complex' | 'real'.
@@ -39,18 +39,18 @@ Why two implementations: Python is the reference for research/paper/real data; T
   x[k,m,n] = A · exp( j·[ 2π( fc·τ + slope·τ·t_f − ½·slope·τ² ) − 2π·pos_k·sin θ·cos φ − 2π·z_k·sin φ + φ0 ] ), t_f = adcStartTime + n/fs, τ evaluated at t_{m,t}+t_f.
   (REVISION 1, 2026-11-24: the spatial term is NEGATIVE — physically correct far-field sign under this mixing convention: an element at +x is closer to a target at θ>0, so its delay is shorter. DoA steering vectors must use the same sign so that the estimated θ>0 means target to the right. Do not rely on fftshift sign alone; map angle bins accordingly.)
 - CFAR with K>1 non-coherently summed channels: default α is the exact Gamma(K) value α = N·u/(1−u), u = betaincinv(K, N·K, 1−Pfa) (CA); single-channel formula only when K=1. Analytic CFAR tests use rectangular windows (Hann correlates adjacent noise cells).
-- Phase noise: one realization per frame shared by all channels and scatterers; each path gets φ(t) − φ(t−τ) (incl. Tx→Rx leakage). Swerling 1: one amplitude per frame shared by all channels; Swerling 3 analogously.
+- Phase noise: one realization per frame shared by all channels and scatterers; each path gets φ(t) − φ(t−τ) (incl. Tx→Rx leakage). Swerling 1: one amplitude per frame shared by all channels; Swerling 3 analogously. *[Rev 2 §R2.5: one gain per target, SW2/4 removed]*
   (The −½·slope·τ² residual-video-phase term is included. φ0 = scatterer phase; golden vectors use φ0 = 0.)
 - Data cube layout: complex, shape (K virtual channels, M chirps, N samples), C-order. Range-Doppler cube: (K, N range bins, M Doppler bins), Doppler fftshifted so bin M/2 = 0 m/s.
 - FFT sign: forward = exp(−j2πkn/N). Hence positive beat frequency → positive range bin; receding target → Doppler bin > M/2; target at θ>0 → positive angle bin after fftshift.
 - Noise: complex white Gaussian, variance σ² = 1 per complex sample (σ²/2 per I and Q) in 'snr' amplitude mode.
 - Amplitude modes:
-  'snr': A = sqrt(σ_rcs) · (R_ref/R)² · 10^(snrRefDb/20) (snrRefDb = per-sample SNR of a 1 m² target at R_ref).
+  'snr' *[Rev 2 §R2.3: √σ_rcs is replaced by the complex primitive amplitude a]*: A = sqrt(σ_rcs) · (R_ref/R)² · 10^(snrRefDb/20) (snrRefDb = per-sample SNR of a 1 m² target at R_ref).
   'physical': radar equation Pr = Pt·Gt·Gr·λ²·σ / ((4π)³·R⁴·L), noise Pn = k·T0·F·fs (complex sampling); A = sqrt(Pr/Pn) with noise variance 1.
 - Windows: periodic Hann default; coherent-gain normalization (divide by Σw) for range and Doppler FFTs.
 - CFAR on square-law RD power map P[r,d] = Σ_k |X[k,r,d]|². Doppler axis circular, range axis clipped (use available cells; recompute α for the actual training-cell count). CA: α = N·(Pfa^(−1/N) − 1). OS: k = round(rank·N), solve Pfa = Π_{i=0}^{k−1} (N−i)/(N−i+α) by bisection. (Note: with K>1 non-coherent channels the noise is Gamma(K), not exponential; document this; analytic tests use K=1 or the Gamma-exact formula.)
 - TDM Doppler-induced phase compensation before angle estimation: multiply TX-t channels by exp(−j·2π·(2v/λ)·t·Tc) using the estimated v (from fractional Doppler bin).
-- Golden vector JSON schema (golden/*.json): `{ "name", "description", "config": {...camelCase}, "scatterers": [{ "x","y","z","vx","vy","vz","rcs","phase0" }], "amplitudeMode", "snrRefDb", "refRange", "noise": false, "cube": { "shape":[K,M,N], "re":[...], "im":[...] } (tiny configs only), "rdPowerDb": {...}, "expected": { "peaks":[{ "rangeBin","dopplerBin","angleBin","range","velocity","angleDeg" }] }, "tolerances": {...} }`. Generated only by `python/scripts/export_golden.py`.
+- Golden vector JSON schema (golden/*.json): `{ "name", "description", "config": {...camelCase}, "scatterers": [{ "x","y","z","vx","vy","vz","rcs","phase0" }], "amplitudeMode", "snrRefDb", "refRange", "noise": false, "cube": { "shape":[K,M,N], "re":[...], "im":[...] } (tiny configs only), "rdPowerDb": {...}, "expected": { "peaks":[{ "rangeBin","dopplerBin","angleBin","range","velocity","angleDeg" }] }, "tolerances": {...} }`. Generated only by `python/scripts/export_golden.py`. *[Rev 2 §R2.6: extended schema, conventionVersion 3]*
 
 ## Fidelity roadmap (phased)
 Phase 1 (core, now): point/extended targets, TDM-MIMO arbitrary array, exact beat model, noise, Hann, range/Doppler FFT, MTI, CA/OS/GO/SO-CFAR, clustering, FFT-DoA (+ MVDR/MUSIC in Python), EKF tracker (position + radial velocity), micro-Doppler STFT (drone/bird/pedestrian), golden vectors, unit tests vs analytic results.
@@ -65,3 +65,34 @@ Phase 4 (paper): Monte-Carlo validation (Pd/Pfa ROC vs theory, RMSE vs CRLB for 
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - No network beyond package registries in the shell; web research only via WebSearch/WebFetch tools.
 - Write a short `STATUS.md` in your folder: done / in progress / next / known issues.
+
+## REVISION 2 (conventionVersion 3), 2026-11-30 — 3-D world, targets and materials
+Full design: `docs/design/3d.md` (binding). Rev 1 text stays valid wherever it is not marked as superseded. With no `mount` block and only legacy scatterers, Rev 2 reproduces Rev 1 exactly.
+- **R2.1 Frames.**
+  - World W = ENU (x East, y North, z Up) with ground z_W = 0.
+  - Radar mount pose `mount = {position:[x,y,z], yaw, pitch, roll}`, with R_WM = rotZXY(yaw, pitch, roll) = Rz(−yaw)·Rx(pitch)·Ry(roll). Yaw is clockwise from +y (positive towards +x), pitch is positive up, roll is positive right side down. The rotation matrices are written out in 3d.md §1.1.
+  - The radar frame M is the Rev 1 frame (boresight +y, x right, z up). Target body frame B: x right, y forward, z up, R_WB = rotZXY(ψ, θ, φ).
+  - Default mount = identity at the origin.
+- **R2.2 Observables.**
+  - p = R_WMᵀ(p_W − p_R), v = R_WMᵀ·v_W; R = |p| (slant range), θ = atan2(p_x, p_y), φ = atan2(p_z, hypot(p_x, p_y)), v_r = p·v/R.
+  - Scatterer velocity v_W = v_B + ω_W × (R_WB·b) + R_WB·ḃ, with ω_W from the Euler rates (3d.md §1.6).
+  - The beat formula is unchanged. Its spatial term is generalised to −2π(txPos3·u_out + rxPos3·u_in), which equals Rev 1 for the direct path.
+  - Everything is evaluated per (TX, chirp) at t_{m,t}.
+- **R2.3 Amplitude.**
+  - Each sample carries a complex a = √σ_PEC(ŝ, λ_c)·m·vis·e^{jφ0} from a material-tagged primitive (ellipsoid/sphere, plate, curvedPanel, cylinder, wire, blade, dihedral, trihedral, plus legacy `iso` and `line`).
+  - m is the polarization/Fresnel factor normalised so that PEC co-pol gives m = 1. σ depends on fc in both amplitude modes.
+  - The Rev 1 range law then applies, and the antenna pattern factor √(G_t·G_r) (G3) multiplies it.
+  - Polarization: config `polarization.tx/rx`, unit vectors in M, default [1,0,0].
+- **R2.4 Materials and shared inputs.**
+  - ε = ε' − jε'' (e^{+jωt}). The library is in `shared/materials.json` (models: pec, constant, conductor, Debye, ITU-R P.2040, table, layered), with Fresnel TE/TM and layered recursion as in 3d.md §3.
+  - The new folder `shared/` is the single hand-authored source for materials, presets, target defaults and gait tables, read by both engines. `golden/` stays Python-generated.
+- **R2.5 Fluctuation.**
+  - Swerling 0/1/3 only, with one gain per target per frame.
+  - SW2/SW4 are removed from synthesis, because chirp-to-chirp decorrelation needs frequency agility.
+  - Composite targets default to SW0 (their fluctuation emerges from interference).
+- **R2.6 Golden and RNG.**
+  - Files using Rev 2 features carry `"conventionVersion": 3` together with `"mount"` and `"polarization"`. Scatterers are legacy objects (≡ `iso`/`line`) or `{"target": TargetSpec}`.
+  - Every random target parameter comes from mulberry32(seed) with the draw order in 3d.md §2.8. Python implements mulberry32 bit-exactly. Primitive φ0 = 0 by default.
+- **R2.7 Targets.** Every target is TargetSpec = trajectory (cv/ca/ct/waypoints) + attitude mode (fixed/ground/path/multirotor) + class parameters (drone, bird, pedestrian, cyclist, car, point, corner, sphere, custom). Defaults come from `shared/targets.json`. Self-occlusion uses back-face visibility plus box occluders.
+- **R2.8 Presets.** The single source is `shared/presets.json`. The Python values win for the existing names; the former web variants get distinct names. Processing defaults: MTI off, rectangular angle window, snrRefDb 20.
+
