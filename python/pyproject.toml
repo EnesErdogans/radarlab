@@ -23,3 +23,6 @@ where = ["src"]
 testpaths = ["tests"]
 markers = ["slow: Monte-Carlo tests (deselect with -m 'not slow')"]
 addopts = "-q"
+
+[tool.setuptools.package-data]
+radarlab = ["_shared/*.json", "_shared/schema/*.json"]

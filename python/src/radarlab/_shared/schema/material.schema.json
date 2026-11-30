@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "radarlab/shared/schema/material.schema.json",
+  "title": "RadarLab material library (docs/design/3d.md §3)",
+  "type": "object",
+  "required": ["schemaVersion", "conventionVersion", "epsConvention", "materials"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "conventionVersion": { "const": 3 },
+    "epsConvention": { "type": "string" },
+    "materials": { "type": "array", "items": { "$ref": "#/$defs/material" } }
+  },
+  "$defs": {
+    "complex": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2,
+                 "description": "[re, im], im <= 0 (e^{+jωt})" },
+    "material": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "name", "model", "source", "quality"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "name": { "type": "string" },
+        "source": { "type": "string", "minLength": 1 },
+        "quality": { "enum": ["measured", "cited-range", "estimate"] },
+        "model": { "oneOf": [
+          { "type": "object", "additionalProperties": false, "required": ["type"],
+            "properties": { "type": { "const": "pec" } } },
+          { "type": "object", "additionalProperties": false, "required": ["type", "eps"],
+            "properties": { "type": { "const": "constant" }, "eps": { "$ref": "#/$defs/complex" } } },
+          { "type": "object", "additionalProperties": false, "required": ["type", "sigma"],
+            "properties": { "type": { "const": "conductor" }, "sigma": { "type": "number", "exclusiveMinimum": 0 },
+                            "sigmaPerp": { "type": "number", "exclusiveMinimum": 0 }, "epsInf": { "type": "number", "default": 1 } } },
+          { "type": "object", "additionalProperties": false, "required": ["type", "epsInf", "epsS", "fRelaxGHz", "sigma"],
+            "properties": { "type": { "const": "debye" }, "epsInf": { "type": "number" }, "epsS": { "type": "number" },
+                            "fRelaxGHz": { "type": "number", "exclusiveMinimum": 0 }, "sigma": { "type": "number", "minimum": 0 } } },
+          { "type": "object", "additionalProperties": false, "required": ["type", "a", "b", "c", "d", "validGHz"],
+            "properties": { "type": { "const": "itu" }, "a": { "type": "number" }, "b": { "type": "number" },
+                            "c": { "type": "number" }, "d": { "type": "number" },
+                            "validGHz": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 } } },
+          { "type": "object", "additionalProperties": false, "required": ["type", "fGHz", "eps"],
+            "properties": { "type": { "const": "table" }, "fGHz": { "type": "array", "items": { "type": "number" }, "minItems": 1 },
+                            "eps": { "type": "array", "items": { "$ref": "#/$defs/complex" }, "minItems": 1 } } },
+          { "type": "object", "additionalProperties": false, "required": ["type", "layers", "backing"],
+            "properties": { "type": { "const": "layered" },
+                            "layers": { "type": "array", "minItems": 1, "items": {
+                              "type": "object", "additionalProperties": false, "required": ["thickness"],
+                              "properties": { "eps": { "$ref": "#/$defs/complex" }, "material": { "type": "string" },
+                                              "thickness": { "type": "number", "exclusiveMinimum": 0 } },
+                              "oneOf": [ { "required": ["eps"] }, { "required": ["material"] } ] } },
+                            "backing": { "type": "string", "description": "\"air\", \"pec\" or a material id" } } },
+          { "type": "object", "additionalProperties": false, "required": ["type", "base"],
+            "properties": { "type": { "const": "alias" }, "base": { "type": "string" } } }
+        ] }
+      }
+    }
+  }
+}
