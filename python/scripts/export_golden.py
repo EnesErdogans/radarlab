@@ -14,6 +14,7 @@ import numpy as np
 import scipy.signal
 
 from radarlab import impairments as imp
+from radarlab.golden_em import ALL_EM_CASES
 from radarlab.golden import CONVENTION_VERSION, GOLDEN_SET, _rounded, _scene, build_all, polar_scatterer, tiny_config
 from radarlab.signal import Leakage, synthesize_cube
 
@@ -136,6 +137,8 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     cases = build_all()
     cases["impairments"] = case_impairments()
+    for name, fn in ALL_EM_CASES.items():          # G1b (conventionVersion 3)
+        cases[name] = fn()
     for name, case in cases.items():
         p = args.out / f"{name}.json"
         p.write_text(dumps(case) + "\n")

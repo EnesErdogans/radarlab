@@ -16,6 +16,8 @@
   "clustering.json",
   "tracker.json",
   "microdoppler_drone.json",
-  "impairments.json"
+  "impairments.json",
+  "materials.json",
+  "primitives.json"
  ]
 }
