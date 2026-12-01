@@ -119,6 +119,11 @@ describe('golden vectors (python reference)', () => {
         it('consumed by tests/impairments.test.ts', () => {});
         return;
       }
+      // G1b M1 (materials, primitives) is consumed by tests/em_golden.test.ts
+      if (g.kind === 'materials' || g.kind === 'primitives') {
+        it('consumed by tests/em_golden.test.ts', () => {});
+        return;
+      }
       // ---------- CFAR α table ----------
       if (Array.isArray(g.table)) {
         it('CFAR scale factors (CA, GO, SO, OS; K=1 closed forms and exact Gamma(K) for K>1)', () => {
