@@ -57,22 +57,26 @@ def _single(mat, f, s, n, theta, et, er, fibre):
 def _plate(a, b, s, k, two, mat, f, et, er, fib):
     s1, s2, s3 = s[:, 0], s[:, 1], s[:, 2]
     vis = (s3 != 0) if two else (s3 > 0)
-    sig = 4 * np.pi * (a * b * k / (2 * np.pi)) ** 2 * s3 * s3 * _sinc(k * a * s1) ** 2 * _sinc(k * b * s2) ** 2
+    sn = _sinc(k * a * s1) * _sinc(k * b * s2)
+    sig = 4 * np.pi * (a * b * k / (2 * np.pi)) ** 2 * s3 * s3 * sn ** 2
     n = np.zeros_like(s)
     n[:, 2] = np.where(s3 > 0, 1.0, -1.0)
     th = np.arccos(np.minimum(1.0, np.abs(s3)))
     m = _single(mat, f, s, n, th, et, er, fib)
-    return sig, m, vis
+    return sig, m, vis, np.where(sn < 0, -1.0, 1.0)
 
 
 def _wire(L, rw, s, k, lam, mat, f, et, er):
-    sig = np.pi * L * L / ((np.pi / 2) ** 2 + np.log(lam / (1.78 * np.pi * rw)) ** 2) * _sinc(k * L * s[:, 0]) ** 2
+    sn = _sinc(k * L * s[:, 0])
+    sig = np.pi * L * L / ((np.pi / 2) ** 2 + np.log(lam / (1.78 * np.pi * rw)) ** 2) * sn ** 2
     g_te, _ = _gt(mat, f, np.zeros(len(s)))
-    return sig, g_te * er[:, 0] * et[:, 0]
+    return sig, g_te * er[:, 0] * et[:, 0], np.where(sn < 0, -1.0, 1.0)
 
 
-def evaluate_batch(spec: dict, s, f_hz: float, e_tx, e_rx):
-    """(σ (T,), m (T,) complex, q (T,3), V (T,) bool) for local LOS ŝ (T,3) and local ê_t, ê_r (T,3)."""
+def evaluate_batch(spec: dict, s, f_hz: float, e_tx, e_rx, with_sign: bool = False):
+    """(σ (T,), m (T,) complex, q (T,3), V (T,) bool[, sign (T,)]) for local LOS ŝ (T,3) and local
+    ê_t, ê_r (T,3). ``sign`` is the sign of the sinc product in σ_PEC (the physical-optics amplitude
+    is sign·√σ; see :func:`radarlab.em.primitives.po_sign`)."""
     s = np.asarray(s, float)
     T = len(s)
     lam = C0 / f_hz
@@ -83,12 +87,16 @@ def evaluate_batch(spec: dict, s, f_hz: float, e_tx, e_rx):
     s1, s2, s3 = s[:, 0], s[:, 1], s[:, 2]
     q = np.zeros((T, 3))
     vis = np.ones(T, bool)
+    sgn = np.ones(T)
     if kind in ("iso", "line"):
         if kind == "iso":
             sig = np.full(T, float(spec["rcs"]))
         else:
-            sig = float(spec["rcs"]) * _sinc(k * (s @ np.asarray(spec["seg"], float))) ** 2
-        return sig, np.ones(T, complex), q, vis
+            sn = _sinc(k * (s @ np.asarray(spec["seg"], float)))
+            sig = float(spec["rcs"]) * sn ** 2
+            sgn = np.where(sn < 0, -1.0, 1.0)
+        out = (sig, np.ones(T, complex), q, vis)
+        return out + (sgn,) if with_sign else out
     et = _project(np.asarray(e_tx, float), s)
     er = _project(np.asarray(e_rx, float), s)
     if kind in ("sphere", "ellipsoid"):
@@ -99,8 +107,8 @@ def evaluate_batch(spec: dict, s, f_hz: float, e_tx, e_rx):
         q = a2 * s / np.sqrt(den)[:, None]
         m = _single(mat, f_hz, s, s, np.zeros(T), et, er, fib)
     elif kind == "plate":
-        sig, m, vis = _plate(float(spec["a"]), float(spec["b"]), s, k, bool(spec.get("twoSided", False)), mat, f_hz,
-                             et, er, fib)
+        sig, m, vis, sgn = _plate(float(spec["a"]), float(spec["b"]), s, k, bool(spec.get("twoSided", False)), mat,
+                                  f_hz, et, er, fib)
     elif kind == "curvedPanel":
         vis = s3 > 0
         a, b, r1, r2 = (float(spec[x]) for x in ("a", "b", "rho1", "rho2"))
@@ -123,7 +131,9 @@ def evaluate_batch(spec: dict, s, f_hz: float, e_tx, e_rx):
         vis = np.abs(s1) < 1
         ra, L = float(spec["radius"]), float(spec["length"])
         sv = np.where(vis, s1, 0.0)
-        sig = k * ra * L * L * np.sqrt(1 - sv * sv) * _sinc(k * L * sv) ** 2
+        sn = _sinc(k * L * sv)
+        sgn = np.where(sn < 0, -1.0, 1.0)
+        sig = k * ra * L * L * np.sqrt(1 - sv * sv) * sn ** 2
         nc = s - sv[:, None] * np.array([1.0, 0.0, 0.0])
         nn = np.sqrt(_dot(nc, nc))
         nc = nc / np.where(nn > 0, nn, 1.0)[:, None]
@@ -131,22 +141,25 @@ def evaluate_batch(spec: dict, s, f_hz: float, e_tx, e_rx):
         m = _single(mat, f_hz, s, nc, th, et, er, fib)
         q = ra * nc
     elif kind == "wire":
-        sig, m = _wire(float(spec["length"]), float(spec["radius"]), s, k, lam, mat, f_hz, et, er)
+        sig, m, sgn = _wire(float(spec["length"]), float(spec["radius"]), s, k, lam, mat, f_hz, et, er)
     elif kind == "blade":
         L, w, re = float(spec["length"]), float(spec["chord"]), float(spec["edgeRadius"])
-        sp, mp, vp = _plate(L, w, s, k, True, mat, f_hz, et, er, fib)
-        sw, mw = _wire(L, re, s, k, lam, mat, f_hz, et, er)
+        sp, mp, vp, gp = _plate(L, w, s, k, True, mat, f_hz, et, er, fib)
+        sw, mw, gw = _wire(L, re, s, k, lam, mat, f_hz, et, er)
         ap = np.where(vp, np.abs(np.sqrt(sp) * mp), 0.0)
         aw = np.abs(np.sqrt(sw) * mw)
         use_w = aw > ap
         sig = np.where(use_w, sw, sp)
         m = np.where(use_w, mw, mp)
+        sgn = np.where(use_w, gw, gp)
     elif kind == "dihedral":
         g = np.arctan2(s2, s3)
         vis = (s3 > 0) & (np.abs(g) < np.pi / 4)
         a, b = float(spec["a"]), float(spec["b"])
+        sn = _sinc(k * a * s1)
+        sgn = np.where(sn < 0, -1.0, 1.0)
         sig = (4 * np.pi / lam ** 2) * (2 * a * b * np.cos(np.pi / 4 + np.abs(g)) * np.sqrt(np.maximum(0, 1 - s1 * s1))) ** 2 \
-            * _sinc(k * a * s1) ** 2
+            * sn ** 2
         fh = _project(np.broadcast_to(np.array([1.0, 0.0, 0.0]), s.shape), s)
         gh = np.cross(s, fh)
         ta, tb = np.pi / 4 - np.abs(g), np.pi / 4 + np.abs(g)
@@ -165,4 +178,5 @@ def evaluate_batch(spec: dict, s, f_hz: float, e_tx, e_rx):
     sig = np.where(vis, sig, 0.0)
     m = np.where(vis, m, 0j)
     q = np.where(vis[:, None], q, 0.0)
-    return np.asarray(sig, float), np.asarray(m, complex), q, vis
+    out = (np.asarray(sig, float), np.asarray(m, complex), q, vis)
+    return out + (np.where(vis, sgn, 1.0),) if with_sign else out

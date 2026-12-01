@@ -171,6 +171,18 @@ def evaluate_primitive(spec: dict, s_parent, f_hz: float, e_tx=(1.0, 0.0, 0.0),
                           A @ np.asarray(e_rx, float))
 
 
+def po_sign(spec: dict, s_local, f_hz: float) -> float:
+    """Sign of the sinc product inside σ_PEC (physical-optics amplitude = sign·√σ; G1 convention,
+    docs/design/3d.md §2.6 as resolved in G1): plate sinc(k·a·s1)·sinc(k·b·s2); line sinc(k·seg·ŝ);
+    cylinder and wire sinc(k·L·s1); dihedral sinc(k·a·s1); blade: the sign of the chosen term;
+    every other kind +1. The coherent sum of a blade then equals the Martin & Mulgrew line integral
+    (signed sinc), and the flash spectrum ends at the tip velocity."""
+    from .batch import evaluate_batch
+    s = np.asarray(s_local, float)[None]
+    e = np.array([[1.0, 0.0, 0.0]])
+    return float(evaluate_batch(spec, s, f_hz, e, e, with_sign=True)[4][0])
+
+
 def coherent_rcs(prims: list[dict], s_parent, f_hz: float, e_tx=(1.0, 0.0, 0.0), e_rx=(1.0, 0.0, 0.0)) -> float:
     """Far-field monostatic RCS of primitives in one (parent) frame:
     σ = |Σ √σ_i·m_i·V_i·exp(j·2k·ŝ·(c_i + R_i q_i))|² (no occlusion, φ0 = 0); a static check helper."""

@@ -7,8 +7,9 @@ the world with the body pose:
     c_W = p_B + R_WB·c_B,  R_WP = R_WB·R_BP,  v_W = v_B + ω_W × (R_WB·c_B) + R_WB·ḃ.
 
 Samples (per time): ŝ_W = (p_R − c_W)/|p_R − c_W|; local ŝ = R_WPᵀ·ŝ_W, ê_t,r = R_WPᵀ·R_WM·ê_t,r(M);
-(σ, m, q, V) from :func:`radarlab.em.batch.evaluate_batch`; phase centre p_W = c_W + R_WP·q;
-a = √(σ·10^(rcsScaleDb/10))·m·V·O. Sample position/velocity are reported in the radar frame M.
+(σ, m, q, V, sign) from :func:`radarlab.em.batch.evaluate_batch`; phase centre p_W = c_W + R_WP·q;
+a = sign·√(σ·10^(rcsScaleDb/10))·m·V·O (sign = sign of the sinc product in σ_PEC, the physical-optics
+amplitude; see :func:`radarlab.em.primitives.po_sign`). Sample position/velocity are reported in the radar frame M.
 Occlusion O is evaluated once per frame at ``t_occ`` (box occluders of the same target; scene
 option: of all targets).
 """
@@ -151,10 +152,10 @@ class Target3D:
             s_l = np.einsum("tij,tj->ti", Rt, s_w)
             e_t = np.einsum("tij,j->ti", Rt, et_w)
             e_r = np.einsum("tij,j->ti", Rt, er_w)
-            sg, m, q, V = evaluate_batch(pr.spec, s_l, f_hz, e_t, e_r)
+            sg, m, q, V, sgn = evaluate_batch(pr.spec, s_l, f_hz, e_t, e_r, with_sign=True)
             pos_w[i] = pr.c + np.einsum("tij,tj->ti", pr.R, q)
             vel_w[i] = pr.v
-            amp[i] = scale * np.sqrt(sg) * m
+            amp[i] = scale * sgn * np.sqrt(sg) * m
             vis[i], sig[i], mm[i] = V, sg, m
         occ = self.occlusion(t, mount, f_hz, e_tx, e_rx, t_occ, extra_occluders)
         amp[occ] = 0

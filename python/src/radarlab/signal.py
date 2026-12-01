@@ -112,8 +112,10 @@ def synthesize_cube(cfg: RadarConfig, scene: SceneLike, t_frame: float = 0.0,
     Parameters
     ----------
     cfg : radar configuration.
-    scene : :class:`Scene`, a :class:`Target`, a list of targets or a callable
-        ``t -> Scatterers``.
+    scene : :class:`Scene`, a :class:`Target`, a list of targets, a callable
+        ``t -> Scatterers``, or a :class:`radarlab.scene3d.Scene3D` (3-D targets with a mounted
+        radar: complex primitive amplitudes a = √σ·m·V·O, docs/design/3d.md §2.6; the occlusion
+        test runs once at t_mid = t_frame + M·Te/2; the antenna pattern hook returns 1 in G1).
     t_frame : frame start time [s].
     amplitude_mode, snr_ref_db, ref_range : amplitude model (module docstring).
     noise : add complex white Gaussian noise of variance ``noise_var``.
@@ -143,7 +145,6 @@ def synthesize_cube(cfg: RadarConfig, scene: SceneLike, t_frame: float = 0.0,
         raise ValueError(f"swerling={swerling}: only 0, 1, 3 are supported (SW2/SW4 removed, "
                          "docs/design/3d.md §4)")
     g = rng if isinstance(rng, np.random.Generator) else np.random.default_rng(rng)
-    fn = _scatter_fn(scene)
     nT, nR, M, N = cfg.n_tx, cfg.n_rx, cfg.n_chirps, cfg.n_samples
     tm = cfg.chirp_start_times(t_frame)                       # (nT, M)
     tf = cfg.fast_times()                                     # (N,)
@@ -152,7 +153,12 @@ def synthesize_cube(cfg: RadarConfig, scene: SceneLike, t_frame: float = 0.0,
         pn_fn = (phase_noise.realize(t_frame - 1e-5, t_frame + M * cfg.te + cfg.chirp_period, g)
                  if hasattr(phase_noise, "realize") else phase_noise)
     two_pi = 2 * np.pi
-    sc = fn(tm.reshape(-1))
+    samples3d = hasattr(scene, "samples") and hasattr(scene, "mount_for")
+    if samples3d:                                             # 3-D scene: complex primitive amplitudes in M
+        t_mid = t_frame + M * cfg.te / 2
+        sc = scene.samples(cfg, tm.reshape(-1), t_occ=t_mid)
+    else:
+        sc = _scatter_fn(scene)(tm.reshape(-1))
     S = sc.n
     cube = np.zeros((nT, nR, M, N), dtype=np.complex128)
     if S:
@@ -163,14 +169,20 @@ def synthesize_cube(cfg: RadarConfig, scene: SceneLike, t_frame: float = 0.0,
         ph = np.arctan2(pos[..., 2], np.hypot(pos[..., 0], pos[..., 1]))
         u_x = np.sin(th) * np.cos(ph)
         u_z = np.sin(ph)
-        A = amplitude(sc.rcs.reshape(S, nT, M), R, cfg, amplitude_mode, snr_ref_db, ref_range)
-        Ac = A.astype(np.complex128) * np.exp(1j * sc.phase0)[:, None, None]
+        if samples3d:
+            from .scene3d import pattern_gain
+            u = pos / np.maximum(R, 1e-12)[..., None]
+            Ac = amplitude(np.ones_like(R), R, cfg, amplitude_mode, snr_ref_db, ref_range) \
+                * sc.amp.reshape(S, nT, M) * pattern_gain(cfg, u, u)
+        else:
+            A = amplitude(sc.rcs.reshape(S, nT, M), R, cfg, amplitude_mode, snr_ref_db, ref_range)
+            Ac = A.astype(np.complex128) * np.exp(1j * sc.phase0)[:, None, None]
         if swerling:
             from .impairments import swerling_gains
             Ac = Ac * swerling_gains(swerling, S, nT, M, g, sc.label)
         rxz = cfg.rx_pos_z if cfg.rx_pos_z is not None else np.zeros(nR)
         txz = cfg.tx_pos_z if cfg.tx_pos_z is not None else np.zeros(nT)
-        if sc.seg is not None and np.any(sc.seg):
+        if not samples3d and sc.seg is not None and np.any(sc.seg):
             seg = sc.seg.reshape(S, nT, M, 3)
             Phi = 2 * np.pi / cfg.wavelength * np.einsum("stmj,stmj->stm", seg, pos) / np.maximum(R, 1e-12)
             Ac = Ac * np.sinc(Phi / np.pi)
