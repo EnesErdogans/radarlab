@@ -6,10 +6,10 @@ import { makeNormWindow, makeWindow } from '../dsp/window';
 import { Cfar2D } from '../dsp/cfar';
 import { Detector, type Detection } from '../dsp/detect';
 import { Spectrogram } from '../dsp/spectrogram';
-import { Synthesizer, type PointScatterer } from '../sim/synth';
+import { Synthesizer, swerlingLabelIndex, type PointScatterer } from '../sim/synth';
 import { Gaussian, hashSeed, mulberry32 } from '../sim/rng';
 import { PhaseNoiseGenerator, adcQuantize, butter, iqImbalance, lfilterRows, swerlingGains } from '../sim/impairments';
-import { targetKinematics, maxMicroRadialSpeed, scattererCount, type Target } from '../sim/targets';
+import { targetKinematics, maxMicroRadialSpeed, type Target } from '../sim/targets';
 import { Tracker, mergeDetections } from '../track/tracker';
 
 export const STAGES = ['synth', 'noise', 'impair', 'rangeFft', 'mti', 'dopplerFft', 'cfar', 'cluster', 'track', 'raMap', 'microDoppler', 'pack'] as const;
@@ -344,7 +344,9 @@ export class Engine {
       this.synth.pn = this.pnGen.generate(imp.pn, starts, cfg.adcStartTime - tauMax, cfg.adcStartTime + (cfg.nSamples - 1) / cfg.fs, g);
     } else this.synth.pn = null;
     if (imp && imp.swerling !== 0) {
-      const n = this.points ? this.points.length : this.targets.reduce((a, t) => a + scattererCount(t), 0);
+      // 3d.md §4: one gain per target label per frame (labels ascending); SW2/SW4 do not exist
+      if ((imp.swerling as number) === 2 || (imp.swerling as number) === 4) throw new Error('Swerling 2/4 are removed from synthesis (docs/design/3d.md §4)');
+      const n = this.points ? swerlingLabelIndex(this.points).nLabels : this.targets.length;
       const g = new Gaussian(hashSeed(seed ^ 0x5e71, this.frame));
       this.swBuf = swerlingGains(imp.swerling, n, g, this.swBuf ?? undefined);
       this.synth.setSwerlingGains(this.swBuf, n);

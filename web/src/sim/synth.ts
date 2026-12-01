@@ -10,6 +10,10 @@ import { C0, type Derived, type RadarConfig, type SimSettings } from '../config/
 import { STRIDE, evalTarget, scattererCount, type Target } from './targets';
 import { Gaussian, NoisePool, hashSeed, mulberry32 } from './rng';
 import { leakagePhase, leakageTau, type PhaseNoiseGrid } from './impairments';
+import { DEFAULT_POLARIZATION, type Polarization, type PrimitiveSpec, evalPrimitiveParent, primitiveAmplitude } from '../em/primitives';
+import { MATERIALS } from '../em/library';
+import type { MaterialLibrary } from '../em/materials';
+import { IDENTITY_AXES, fromLocal, type Vec3 } from '../em/vec';
 
 const TWO_PI = 2 * Math.PI;
 
@@ -22,6 +26,37 @@ export interface PointScatterer {
   vz: number;
   rcs: number;
   phase0: number;
+  /**
+   * Rev 2 (3d.md §2.4–2.6): a material-tagged scattering primitive with its reference point at
+   * (x, y, z) and axes in the radar frame M (identity mount). Its complex amplitude
+   * a = √(σ_PEC(ŝ, λ_c)·10^(rcsScaleDb/10))·m·V replaces √rcs; `rcs` is then ignored, `phase0` still adds.
+   */
+  prim?: PrimitiveSpec;
+  rcsScaleDb?: number;
+  /** Swerling label (3d.md §4): one gain per label per frame. Default: the scatterer's own index. */
+  label?: number;
+}
+
+/**
+ * Swerling gain index per scatterer: labels sorted ascending → 0..L−1 (3d.md §4 draw order).
+ * Scatterers without a label get their own label = list index (legacy: one gain per scatterer).
+ */
+export function swerlingLabelIndex(pts: { label?: number }[]): { index: Int32Array; nLabels: number } {
+  const labels = pts.map((p, j) => (p.label ?? j));
+  const uniq = [...new Set(labels)].sort((a, b) => a - b);
+  const pos = new Map(uniq.map((l, i) => [l, i]));
+  return { index: Int32Array.from(labels, (l) => pos.get(l)!), nLabels: uniq.length };
+}
+
+/** Polarization from the config (3d.md §2.5; default linear horizontal [1,0,0] for tx and rx). */
+export function configPolarization(cfg: RadarConfig): Polarization {
+  const p = cfg.polarization;
+  if (!p) return DEFAULT_POLARIZATION;
+  const n = (v: number[]): Vec3 => {
+    const l = Math.hypot(v[0], v[1], v[2]);
+    return [v[0] / l, v[1] / l, v[2] / l];
+  };
+  return { tx: n(p.tx), rx: n(p.rx) };
 }
 
 export function amplitudeFor(rcs: number, R: number, s: SimSettings, cfg: RadarConfig, lambda: number): number {
@@ -60,6 +95,8 @@ export class Synthesizer {
   /** Per-frame Swerling gains (interleaved re/im per scatterer, in synthesis order); null = SW0. */
   private swPow: Float64Array | null = null;
   private swPh: Float64Array | null = null;
+  /** Material library used for primitive scatterers (shared/materials.json). */
+  lib: MaterialLibrary = MATERIALS;
 
   constructor(cfg: RadarConfig, d: Derived) {
     this.cfg = cfg;
@@ -85,9 +122,10 @@ export class Synthesizer {
   }
 
   /**
-   * Swerling 1/3: complex gains g_j (interleaved re/im) for the scatterers in synthesis order
-   * (points: list order; targets: target order, then scatterer order), one per frame, shared by
-   * all channels and chirps. null → Swerling 0.
+   * Swerling 1/3 (3d.md §4): complex gains g_l (interleaved re/im), one per *label* per frame,
+   * shared by all channels, chirps and primitives of that label. Points: labels ascending
+   * (default label = list index, i.e. one gain per point); targets: one gain per target, in
+   * target order. null → Swerling 0.
    */
   setSwerlingGains(g: Float64Array | null, n = g ? g.length >> 1 : 0): void {
     if (!g) {
@@ -270,15 +308,31 @@ export class Synthesizer {
     im.fill(0);
     const swP = this.swPow,
       swF = this.swPh;
+    const gi = swP ? swerlingLabelIndex(pts).index : null;
+    const pol = configPolarization(cfg);
     for (let tx = 0; tx < d.nTx; tx++)
       for (let m = 0; m < cfg.nChirps; m++) {
         const t = m * d.te + tx * cfg.chirpPeriod;
         this.beginChirp(t);
         for (let j = 0; j < pts.length; j++) {
           const p = pts[j];
-          const rcs = swP ? p.rcs * swP[j] : p.rcs,
-            ph0 = swF ? p.phase0 + swF[j] : p.phase0;
-          this.addScatterer(re, im, tx, m, p.x + p.vx * t, p.y + p.vy * t, p.z + p.vz * t, p.vx, p.vy, p.vz, rcs, ph0, s, exact);
+          let px = p.x + p.vx * t,
+            py = p.y + p.vy * t,
+            pz = p.z + p.vz * t;
+          let rcs = p.rcs,
+            ph0 = p.phase0;
+          if (p.prim) {
+            const smp = primitiveSample(p.prim, px, py, pz, cfg.fc, pol, this.lib, p.rcsScaleDb ?? 0);
+            if (!smp) continue;
+            [px, py, pz] = smp.pos;
+            rcs = smp.rcs;
+            ph0 += smp.phase;
+          }
+          if (gi) {
+            rcs *= swP![gi[j]];
+            ph0 += swF![gi[j]];
+          }
+          this.addScatterer(re, im, tx, m, px, py, pz, p.vx, p.vy, p.vz, rcs, ph0, s, exact);
         }
       }
   }
@@ -300,13 +354,13 @@ export class Synthesizer {
       for (let m = 0; m < cfg.nChirps; m++) {
         const t = m * d.te + tx * cfg.chirpPeriod;
         this.beginChirp(t);
-        let j = 0;
-        for (const tg of targets) {
-          const ns = evalTarget(tg, t, sc, 0, simTime);
-          for (let i = 0; i < ns; i++, j++) {
+        for (let ti = 0; ti < targets.length; ti++) {
+          const ns = evalTarget(targets[ti], t, sc, 0, simTime);
+          for (let i = 0; i < ns; i++) {
             const o = i * STRIDE;
-            const rcs = swP ? sc[o + 6] * swP[j] : sc[o + 6],
-              ph0 = swF ? sc[o + 7] + swF[j] : sc[o + 7];
+            // 3d.md §4: one Swerling gain per target (label = target index), shared by its scatterers
+            const rcs = swP ? sc[o + 6] * swP[ti] : sc[o + 6],
+              ph0 = swF ? sc[o + 7] + swF[ti] : sc[o + 7];
             this.addScatterer(re, im, tx, m, sc[o], sc[o + 1], sc[o + 2], sc[o + 3], sc[o + 4], sc[o + 5], rcs, ph0, s, exact, sc[o + 8], sc[o + 9], sc[o + 10]);
           }
         }
@@ -435,4 +489,29 @@ export class Synthesizer {
     }
     this.pool.addTo(re, im, len, sc, real);
   }
+}
+
+/**
+ * One primitive sample at reference point c (radar frame M, radar at the origin): ŝ = −c/|c|,
+ * response at λ_c = c/fc (3d.md D12), phase centre c + R_MP·q. Returns null if not visible.
+ */
+export function primitiveSample(
+  prim: PrimitiveSpec,
+  cx: number,
+  cy: number,
+  cz: number,
+  fc: number,
+  pol: Polarization,
+  lib: MaterialLibrary | null,
+  rcsScaleDb = 0,
+): { pos: Vec3; rcs: number; phase: number; ampRe: number; ampIm: number } | null {
+  const R = Math.hypot(cx, cy, cz);
+  if (R < 1e-9) return null;
+  const sW: Vec3 = [-cx / R, -cy / R, -cz / R];
+  const r = evalPrimitiveParent(prim, sW, fc, pol, lib);
+  const a = primitiveAmplitude(r, rcsScaleDb);
+  const rcs = a.re * a.re + a.im * a.im;
+  if (!r.visible || rcs === 0) return null;
+  const off = fromLocal(prim.axes ?? IDENTITY_AXES, r.q);
+  return { pos: [cx + off[0], cy + off[1], cz + off[2]], rcs, phase: Math.atan2(a.im, a.re), ampRe: a.re, ampIm: a.im };
 }

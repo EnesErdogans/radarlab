@@ -68,14 +68,16 @@ describe.skipIf(!existsSync(file))('impairments golden (python reference)', () =
   const cfg = g.config ? toConfig(g.config) : PRESETS.automotive.cfg;
   const d = derive(cfg);
   const s: SimSettings = { ...defaultSettings(), noise: false, snrRefDb: g.snrRefDb ?? 20, refRange: g.refRange ?? 10 };
-  const pts: PointScatterer[] = (g.scatterers ?? []).map((p: Json) => ({ ...p }));
+  // G1b: Swerling gains are per label (labels ascending); the file gives one label per scatterer
+  const labels: number[] | undefined = g.swerling?.labels;
+  const pts: PointScatterer[] = (g.scatterers ?? []).map((p: Json, i: number) => ({ ...p, ...(labels ? { label: labels[i] } : {}) }));
   const len = d.nVirt * cfg.nChirps * cfg.nSamples;
 
   function synth(withPn: boolean, exact: boolean): { re: Float64Array; im: Float64Array } {
     const sy = new Synthesizer(cfg, d);
     const pn = g.phaseNoise;
     sy.pn = withPn ? new PhaseNoiseGrid(pn.t0, 1 / pn.fsGen, Float64Array.from(pn.values)) : null;
-    const gn = new Float64Array(2 * pts.length);
+    const gn = new Float64Array(2 * g.swerling.gainsRe.length);
     g.swerling.gainsRe.forEach((v: number, i: number) => (gn[2 * i] = v));
     g.swerling.gainsIm.forEach((v: number, i: number) => (gn[2 * i + 1] = v));
     sy.setSwerlingGains(gn);

@@ -20,6 +20,8 @@ export interface RadarConfig {
   rxPosZ?: number[];
   framePeriod: number; // [s]
   iqMode: IqMode;
+  /** Rev 2 (3d.md §2.5): tx/rx polarization unit vectors in the radar frame M; default [1,0,0] (horizontal). */
+  polarization?: { tx: number[]; rx: number[] };
   /** TS-only extra: ramp duration [s] (for "ADC window > ramp" checks). Defaults to chirpPeriod. */
   rampTime?: number;
 }
