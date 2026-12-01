@@ -118,8 +118,9 @@ def synthesize_cube(cfg: RadarConfig, scene: SceneLike, t_frame: float = 0.0,
     amplitude_mode, snr_ref_db, ref_range : amplitude model (module docstring).
     noise : add complex white Gaussian noise of variance ``noise_var``.
     rng : ``numpy.random.Generator`` or seed (deterministic).
-    swerling : RCS fluctuation model 0–4 (1/3 per frame, 2/4 per chirp), see
-        :func:`radarlab.impairments.swerling_gains`.
+    swerling : RCS fluctuation model 0, 1 or 3: one gain per target label per frame
+        (``Scatterers.label``), see :func:`radarlab.impairments.swerling_gains`. 2 and 4
+        raise ``ValueError`` (docs/design/3d.md §4).
     phase_noise : optional :class:`radarlab.impairments.PhaseNoise` (or an
         already realised callable ``t -> φ(t)``). **One realisation per frame**
         is shared by all TX, RX, scatterers and leakage paths; each path gets
@@ -131,13 +132,16 @@ def synthesize_cube(cfg: RadarConfig, scene: SceneLike, t_frame: float = 0.0,
     sinc(Φ), Φ = (2π/λ)·(seg·û), û the line-of-sight unit vector, evaluated at
     t_{m,t} (Martin & Mulgrew uniform line-blade integral).
 
-    Swerling 1/3 gains are drawn once per scatterer per frame and shared by
-    all channels and chirps.
+    Swerling 1/3 gains are drawn once per target label per frame and shared by
+    all channels, chirps and scatterers of that target.
 
     Returns
     -------
     cube : complex128 array (K, M, N) (float64 for ``iq_mode='real'``).
     """
+    if swerling not in (0, 1, 3):
+        raise ValueError(f"swerling={swerling}: only 0, 1, 3 are supported (SW2/SW4 removed, "
+                         "docs/design/3d.md §4)")
     g = rng if isinstance(rng, np.random.Generator) else np.random.default_rng(rng)
     fn = _scatter_fn(scene)
     nT, nR, M, N = cfg.n_tx, cfg.n_rx, cfg.n_chirps, cfg.n_samples
@@ -163,7 +167,7 @@ def synthesize_cube(cfg: RadarConfig, scene: SceneLike, t_frame: float = 0.0,
         Ac = A.astype(np.complex128) * np.exp(1j * sc.phase0)[:, None, None]
         if swerling:
             from .impairments import swerling_gains
-            Ac = Ac * swerling_gains(swerling, S, nT, M, g)
+            Ac = Ac * swerling_gains(swerling, S, nT, M, g, sc.label)
         rxz = cfg.rx_pos_z if cfg.rx_pos_z is not None else np.zeros(nR)
         txz = cfg.tx_pos_z if cfg.tx_pos_z is not None else np.zeros(nT)
         if sc.seg is not None and np.any(sc.seg):

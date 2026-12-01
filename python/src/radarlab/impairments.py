@@ -1,8 +1,10 @@
 r"""Hardware and propagation impairments (Phase 2).
 
-* :func:`swerling_gains` — Swerling 1–4 complex RCS fluctuation (1/3 per frame,
-  2/4 per chirp; Swerling, 1960). Power gain |g|² is χ²₂/2 (SW1/2) or χ²₄/4
-  (SW3/4), mean 1; phase uniform.
+* :func:`swerling_gains` — Swerling 0/1/3 complex RCS fluctuation, **one gain per target
+  label per frame** (brief Rev 2 §R2.5, docs/design/3d.md §4; Swerling, 1960). Power gain |g|²
+  is χ²₂/2 (SW1) or χ²₄/4 (SW3), mean 1; phase uniform. SW2/SW4 raise ``ValueError``:
+  chirp-to-chirp decorrelation inside one coherent FMCW frame needs frequency agility,
+  which is not modelled (S8-F4, S4-F1).
 * :func:`adc_quantize` — mid-tread uniform quantiser with clipping per I/Q rail.
 * :func:`if_filter` — Butterworth IF high-/low-pass along fast time (causal,
   zero initial state → realistic start-of-chirp transient).
@@ -34,17 +36,27 @@ from .signal import Leakage, SceneLike, _scatter_fn, synthesize_cube
 
 # ------------------------------------------------------------ RCS fluctuation
 def swerling_gains(model: int, n_scat: int, n_tx: int, n_chirps: int,
-                   rng: np.random.Generator) -> np.ndarray:
-    """Complex amplitude gains (S, nTx, M) for Swerling model 0–4."""
+                   rng: np.random.Generator, labels: np.ndarray | None = None) -> np.ndarray:
+    """Complex amplitude gains (S, nTx, M) for Swerling 0, 1 or 3.
+
+    One gain per target **label** per frame, shared by every channel, chirp and scatterer
+    (primitive) of that label. Draw order: χ² powers for the unique labels in ascending
+    order, then the uniform phases in the same order. ``labels=None`` gives every scatterer
+    its own label (identical draws to the Rev 1 per-scatterer behaviour).
+    """
+    if model not in (0, 1, 3):
+        raise ValueError(f"Swerling model {model} not supported in synthesis: only 0, 1, 3 "
+                         "(SW2/SW4 removed, docs/design/3d.md §4)")
     shape = (n_scat, n_tx, n_chirps)
     if model == 0:
         return np.ones(shape, complex)
-    per_chirp = model in (2, 4)
-    dof = 2 if model in (1, 2) else 4
-    s = shape if per_chirp else (n_scat, 1, 1)
+    lab = np.arange(n_scat) if labels is None else np.asarray(labels).reshape(n_scat)
+    uniq, inv = np.unique(lab, return_inverse=True)
+    dof = 2 if model == 1 else 4
+    s = (uniq.size, 1, 1)
     power = rng.chisquare(dof, s) / dof
     g = np.sqrt(power) * np.exp(2j * np.pi * rng.random(s))
-    return np.broadcast_to(g, shape).copy()
+    return np.broadcast_to(g[inv.reshape(-1)], shape).copy()
 
 
 # ------------------------------------------------------------------- ADC

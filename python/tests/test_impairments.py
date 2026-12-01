@@ -59,8 +59,9 @@ def test_swerling_gain_statistics(rng):
     assert np.allclose(g1[:, :, 0], g1[:, :, 3])                 # per frame
     g3 = imp.swerling_gains(3, 20000, 1, 1, rng)
     assert np.var(np.abs(g3) ** 2) == pytest.approx(0.5, rel=0.1)   # chi2_4/4
-    g2 = imp.swerling_gains(2, 10, 1, 4, rng)
-    assert not np.allclose(g2[:, :, 0], g2[:, :, 1])               # per chirp
+    for model in (2, 4):                                            # removed (3d.md §4)
+        with pytest.raises(ValueError):
+            imp.swerling_gains(model, 10, 1, 4, rng)
 
 
 def test_leakage_and_two_ray():

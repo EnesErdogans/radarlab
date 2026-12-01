@@ -21,8 +21,9 @@ Richards, *Fundamentals of Radar Signal Processing*, ch. 6)::
 
     threshold T: Pfa = Q_Γ(n, T)                      (regularised upper incomplete Γ)
     Swerling 0:  Pd = Q_{χ'²}(2T; 2n, 2n·snr)          (Marcum Q via scipy.stats.ncx2.sf)
-    Swerling 1/2/3: closed forms in :func:`pd_swerling` (fluctuation shared by
-    all K channels for SW1/SW3; independent per channel for SW2)
+    Swerling 1/2/3/4: closed forms in :func:`pd_swerling` (fluctuation shared by
+    all K channels for SW1/SW3; independent per channel for SW2/SW4 — theoretical
+    multi-frame / per-channel references only, the synthesiser offers 0/1/3)
 """
 from __future__ import annotations
 
@@ -109,7 +110,7 @@ def _pd_fluct(snr: float, pfa: float, n: int, pdf) -> float:
 
 def pd_swerling(model: int, snr: np.ndarray | float, pfa: float, n: int = 1,
                 method: str = "closed") -> np.ndarray:
-    """Pd for Swerling 0–3 with n = K non-coherently summed channels.
+    """Pd for Swerling 0–4 with n = K non-coherently summed channels.
 
     ``snr`` = mean per-channel SNR χ (linear). Fluctuations are *correlated*
     across the K channels (one amplitude per frame shared by all virtual
@@ -121,6 +122,12 @@ def pd_swerling(model: int, snr: np.ndarray | float, pfa: float, n: int = 1,
       SW2:       Pd = Q(K, T/(1+χ))
       SW3, K=1:  Pd = (1 + 2Tχ/(2+χ)²)·exp(−2T/(2+χ))
       SW3, K>1:  quadrature of SW0 over Gamma(2, χ/2)
+      SW4:       Pd = Σ_j C(K,j) p^j (1−p)^{K−j} Q(K+j, T/b), b = 1 + χ/2, p = χ/(2+χ)
+                 (per channel the square-law output is the mixture (1/b)·Γ(1,b) + p·Γ(2,b);
+                 K = 1 equals SW3)
+
+    SW2/SW4 are references for independent per-channel (or per-frame) fluctuation; the
+    synthesiser does not generate them (docs/design/3d.md §4).
 
     (P = regularised lower incomplete gamma). ``method='integral'`` uses
     quadrature of the SW0 Pd over the RCS pdf for SW1/SW3 (cross-check).
@@ -132,6 +139,14 @@ def pd_swerling(model: int, snr: np.ndarray | float, pfa: float, n: int = 1,
     K = n
     if model == 2:
         return scipy.special.gammaincc(K, T / (1 + snr))
+    if model == 4:
+        b = 1 + snr / 2
+        p = snr / (2 + snr)
+        out = np.zeros(np.broadcast(snr).shape)
+        for j in range(K + 1):
+            out = out + (scipy.special.comb(K, j) * p ** j * (1 - p) ** (K - j)
+                         * scipy.special.gammaincc(K + j, T / b))
+        return out
     if model == 1 and method == "closed":
         if K == 1:
             return np.exp(-T / (1 + snr))
@@ -145,7 +160,7 @@ def pd_swerling(model: int, snr: np.ndarray | float, pfa: float, n: int = 1,
     elif model == 3:
         pdf = lambda s: 4 * s * np.exp(-2 * s)
     else:
-        raise ValueError("Swerling model must be 0..3")
+        raise ValueError("Swerling model must be 0..4")
     return np.vectorize(lambda x: _pd_fluct(x, pfa, n, pdf))(snr)
 
 

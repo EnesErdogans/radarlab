@@ -35,8 +35,9 @@ def case_impairments() -> dict:
     * ``phaseNoise``: one stored φ(t) grid (t_i = t0 + i/fsGen, linear interpolation clamped at
       the ends = numpy.interp), passed to ``synthesize_cube`` as a callable; it is shared by both
       scatterers and the Tx→Rx leakage path (each path gets φ(t) − φ(t − τ)).
-    * ``swerling``: stored per-frame Swerling-1 complex gains g_s (one per scatterer, shared by
-      all channels and chirps). The reference cube is synthesised with rcs·|g|² and phase0 + arg g
+    * ``swerling``: stored per-frame Swerling-1 complex gains g_s (one per target label, shared by
+      all channels, chirps and scatterers of the label; ``labels`` maps scatterer → label, here one
+      label per scatterer, so the values equal the Rev 1 per-scatterer gains). The reference cube is synthesised with rcs·|g|² and phase0 + arg g
       (identical to ``synthesize_cube(swerling=1)`` with those draws; checked below).
     * ``leakage``: ``Leakage(distance, powerDb, phase=<stored per-channel phases>)``.
     * receiver chain on that cube: ``iq_imbalance`` → ``if_filter`` (Butterworth HPF then LPF,
@@ -107,7 +108,9 @@ def case_impairments() -> dict:
                        "fsGen": pn.fs_gen, "t0": t0, "values": [float(v) for v in phi],
                        "note": "phi(t) = numpy.interp(t, t0 + i/fsGen, values), frame-relative time"},
         "swerling": {"model": 1, "gainsRe": [float(v) for v in gains.real], "gainsIm": [float(v) for v in gains.imag],
-                     "note": "one complex gain per scatterer per frame, shared by all channels and chirps"},
+                     "labels": list(range(len(scats))),
+                     "note": "one complex gain per target label per frame (labels ascending = draw order), shared "
+                             "by all channels, chirps and scatterers of that label; here one label per scatterer"},
         "leakage": {"distance": lk.distance, "powerDb": lk.power_db, "phases": [float(v) for v in leak_ph]},
         "cube": {"shape": list(cube.shape), "re": _rounded(cube.real), "im": _rounded(cube.imag)},
         "cubeNoPhaseNoise": {"re": _rounded(cube_no_pn.real), "im": _rounded(cube_no_pn.imag)},

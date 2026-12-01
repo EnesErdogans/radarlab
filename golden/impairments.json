@@ -3,7 +3,7 @@
  "goldenSet": 2,
  "conventionVersion": 2,
  "kind": "impairments",
- "description": "Deterministic impairments golden (roadmap A4). Every random input is stored, so the\nconsumer needs no random number generator:\n\n* ``phaseNoise``: one stored \u03c6(t) grid (t_i = t0 + i/fsGen, linear interpolation clamped at\n  the ends = numpy.interp), passed to ``synthesize_cube`` as a callable; it is shared by both\n  scatterers and the Tx\u2192Rx leakage path (each path gets \u03c6(t) \u2212 \u03c6(t \u2212 \u03c4)).\n* ``swerling``: stored per-frame Swerling-1 complex gains g_s (one per scatterer, shared by\n  all channels and chirps). The reference cube is synthesised with rcs\u00b7|g|\u00b2 and phase0 + arg g\n  (identical to ``synthesize_cube(swerling=1)`` with those draws; checked below).\n* ``leakage``: ``Leakage(distance, powerDb, phase=<stored per-channel phases>)``.\n* receiver chain on that cube: ``iq_imbalance`` \u2192 ``if_filter`` (Butterworth HPF then LPF,\n  causal, zero state per chirp) \u2192 ``adc_quantize`` (codes; clipping active).\n* ``butter``: scipy.signal.butter (b, a) for orders 1\u20134, low/high pass.",
+ "description": "Deterministic impairments golden (roadmap A4). Every random input is stored, so the\nconsumer needs no random number generator:\n\n* ``phaseNoise``: one stored \u03c6(t) grid (t_i = t0 + i/fsGen, linear interpolation clamped at\n  the ends = numpy.interp), passed to ``synthesize_cube`` as a callable; it is shared by both\n  scatterers and the Tx\u2192Rx leakage path (each path gets \u03c6(t) \u2212 \u03c6(t \u2212 \u03c4)).\n* ``swerling``: stored per-frame Swerling-1 complex gains g_s (one per target label, shared by\n  all channels, chirps and scatterers of the label; ``labels`` maps scatterer \u2192 label, here one\n  label per scatterer, so the values equal the Rev 1 per-scatterer gains). The reference cube is synthesised with rcs\u00b7|g|\u00b2 and phase0 + arg g\n  (identical to ``synthesize_cube(swerling=1)`` with those draws; checked below).\n* ``leakage``: ``Leakage(distance, powerDb, phase=<stored per-channel phases>)``.\n* receiver chain on that cube: ``iq_imbalance`` \u2192 ``if_filter`` (Butterworth HPF then LPF,\n  causal, zero state per chirp) \u2192 ``adc_quantize`` (codes; clipping active).\n* ``butter``: scipy.signal.butter (b, a) for orders 1\u20134, low/high pass.",
  "config": {
   "fc": 77000000000.0,
   "slope": 30000000000000.0,
@@ -64,7 +64,8 @@
   "model": 1,
   "gainsRe": [0.1351625552196,0.1570915125307],
   "gainsIm": [-0.8302170435846,1.000262767969],
-  "note": "one complex gain per scatterer per frame, shared by all channels and chirps"
+  "labels": [0,1],
+  "note": "one complex gain per target label per frame (labels ascending = draw order), shared by all channels, chirps and scatterers of that label; here one label per scatterer"
  },
  "leakage": {
   "distance": 0.3,
