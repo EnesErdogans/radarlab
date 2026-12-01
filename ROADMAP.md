@@ -9,7 +9,8 @@ Each scheduled session: clone the repo, read `docs/PROJECT_BRIEF.md`, this file,
 ## Phase G — 2-D → 3-D migration (approved by Enes; starts right after 0.1, see docs/audit/PLAN.md)
 - [x] G0 Design doc docs/design/3d.md + brief Revision 2 (conventionVersion 3)
 - [ ] G1b Materials (εr(f), Fresnel, polarization) + shape primitives with analytic RCS patterns σ(θ,φ,f); targets built from material-tagged primitives; validated vs Knott/Balanis + measured drone/human/car RCS (audit specialist S8)
-- [ ] G1 3-D 6-DoF targets: drone (tilting rotor discs, β-dependent flashes), bird, 3-D pedestrian, cyclist, car box; occlusion
+- [ ] G1 (PRIORITY: professor asked to check micro-Doppler; includes S2-F6/F7 STFT + time axis, S7-F2 tip-speed warning, S2-F9/F12 tests) 3-D 6-DoF targets: drone (tilting rotor discs, β-dependent flashes), bird, 3-D pedestrian, cyclist, car box; occlusion
+- [ ] G1v Micro-Doppler validation report docs/validation/micro_doppler.md: reproduce V.C. Chen, Rahman & Robertson, Björklund spectrograms + UW walker quantitatively in both engines
 - [ ] G2 Radar mounting pose + ground plane (true two-ray multipath, grazing-angle clutter)
 - [ ] G3 Az/el element patterns, 2-D virtual arrays, joint az/el DoA, 3-D point cloud
 - [ ] G4 3-D EKF tracker (R, θ, φ, v_r)
