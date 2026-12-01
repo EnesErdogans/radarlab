@@ -1,0 +1,19 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "radarlab/preset.schema.json",
+ "title": "shared/presets.json (docs/design/3d.md §6.3)",
+ "type": "object",
+ "required": ["schemaVersion", "conventionVersion", "processingDefaults", "presets"],
+ "properties": {
+  "schemaVersion": {"const": 1}, "conventionVersion": {"const": 3}, "description": {"type": "string"},
+  "processingDefaults": {"type": "object"},
+  "presets": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+   "required": ["name", "config", "mount", "processing"],
+   "properties": {"name": {"type": "string"}, "description": {"type": "string"},
+    "config": {"type": "object", "required": ["fc", "slope", "fs", "nSamples", "chirpPeriod", "nChirps", "txPos", "rxPos", "framePeriod"]},
+    "mount": {"type": "object", "additionalProperties": false, "required": ["position"],
+     "properties": {"position": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+      "yawDeg": {"type": "number"}, "pitchDeg": {"type": "number"}, "rollDeg": {"type": "number"}}},
+    "processing": {"type": "object"}}}}
+ }
+}

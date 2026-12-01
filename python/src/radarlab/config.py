@@ -103,6 +103,7 @@ class RadarConfig:
     system_loss_db: float = 3.0
     name: str = "custom"
     polarization: dict | None = None
+    mount: dict | None = None
 
     # ------------------------------------------------------------------ init
     def __post_init__(self) -> None:
@@ -123,6 +124,10 @@ class RadarConfig:
             if unknown:
                 raise ValueError(f"unknown polarization keys {sorted(unknown)}")
             self.polarization = None if pol["tx"] == pol["rx"] == [1.0, 0.0, 0.0] else pol
+        if self.mount is not None:
+            from .geom.frames import MountPose
+            mp = MountPose.from_dict(self.mount)
+            self.mount = None if mp.is_identity else mp.to_dict()
         self.n_samples = int(self.n_samples)
         self.n_chirps = int(self.n_chirps)
         if self.iq_mode not in ("complex", "real"):
@@ -287,7 +292,7 @@ class RadarConfig:
         "frame_period": "framePeriod", "iq_mode": "iqMode",
         "tx_power_dbm": "txPowerDbm", "tx_gain_dbi": "txGainDbi",
         "rx_gain_dbi": "rxGainDbi", "noise_figure_db": "noiseFigureDb",
-        "system_loss_db": "systemLossDb", "name": "name", "polarization": "polarization",
+        "system_loss_db": "systemLossDb", "name": "name", "polarization": "polarization", "mount": "mount",
     }
 
     def to_dict(self, camel: bool = True) -> dict[str, Any]:
@@ -318,6 +323,22 @@ class RadarConfig:
         """RX polarization unit vector in M (default [1, 0, 0])."""
         return np.array(self.polarization["rx"] if self.polarization else [1.0, 0.0, 0.0])
 
+    @property
+    def mount_pose(self):
+        """:class:`radarlab.geom.MountPose` (identity at the origin when ``mount`` is None)."""
+        from .geom.frames import MountPose
+        return MountPose.from_dict(self.mount)
+
+    @classmethod
+    def from_preset(cls, name: str, with_mount: bool = True) -> "RadarConfig":
+        """Preset from ``shared/presets.json`` (single source, 3d.md §6.3). ``with_mount=False`` gives the
+        legacy radar-frame config (identity mount), as returned by :func:`automotive_77ghz` etc."""
+        e = preset_entry(name)
+        d = dict(e["config"])
+        if with_mount:
+            d["mount"] = e["mount"]
+        return cls.from_dict(d)
+
     def to_json(self) -> str:
         return json.dumps(self.to_dict())
 
@@ -327,18 +348,35 @@ class RadarConfig:
 
 
 # ---------------------------------------------------------------- presets
+def preset_entry(name: str) -> dict[str, Any]:
+    """Raw entry of ``shared/presets.json`` (config, mount, processing)."""
+    from .shared import load_shared
+    for e in load_shared("presets.json")["presets"]:  # type: ignore[index]
+        if e["name"] == name:
+            return e
+    raise KeyError(f"unknown preset {name!r}")
+
+
+def preset_names() -> list[str]:
+    from .shared import load_shared
+    return [e["name"] for e in load_shared("presets.json")["presets"]]  # type: ignore[index]
+
+
+def processing_defaults(name: str | None = None) -> dict[str, Any]:
+    """Shared processing defaults merged with the preset's overrides."""
+    from .shared import load_shared
+    d = dict(load_shared("presets.json")["processingDefaults"])  # type: ignore[index]
+    if name is not None:
+        d.update(preset_entry(name).get("processing", {}))
+    return d
+
+
 def automotive_77ghz() -> RadarConfig:
     """2TX × 4RX TDM-MIMO, 8-element λ/2 virtual ULA (positions 0…3.5 λ).
 
-    ΔR ≈ 0.39 m, Rmax ≈ 100 m, vmax ≈ 15.2 m/s, Δv ≈ 0.24 m/s.
+    ΔR ≈ 0.39 m, Rmax ≈ 100 m, vmax ≈ 15.2 m/s, Δv ≈ 0.24 m/s. (shared/presets.json, no mount)
     """
-    return RadarConfig(
-        fc=77e9, slope=15e12, fs=10e6, n_samples=256, chirp_period=32e-6,
-        n_chirps=128, tx_pos=np.array([0.0, 2.0]),
-        rx_pos=np.array([0.0, 0.5, 1.0, 1.5]), adc_start_time=2e-6,
-        idle_time=3e-6, frame_period=50e-3, iq_mode="complex",
-        tx_power_dbm=12.0, tx_gain_dbi=10.0, rx_gain_dbi=10.0,
-        noise_figure_db=15.0, system_loss_db=3.0, name="automotive_77ghz")
+    return RadarConfig.from_preset("automotive_77ghz", with_mount=False)
 
 
 def awr1843_like() -> RadarConfig:
@@ -346,48 +384,27 @@ def awr1843_like() -> RadarConfig:
 
     TX0 at x=0, TX1 at x=1 λ, z=0.5 λ (elevated), TX2 at x=2 λ; RX at 0…1.5 λ.
     TX0+TX2 give an 8-element azimuth ULA (virtual k = 0..3 and 8..11); TX1 adds
-    an elevated row (k = 4..7) usable for elevation estimation.
-    TDM order is t = 0, 1, 2 (TX0, TX1, TX2).
+    an elevated row (k = 4..7) usable for elevation estimation. TDM order t = 0, 1, 2.
+    (shared/presets.json, no mount)
     """
-    return RadarConfig(
-        fc=77e9, slope=30e12, fs=10e6, n_samples=256, chirp_period=40e-6,
-        n_chirps=64, tx_pos=np.array([0.0, 1.0, 2.0]), tx_pos_z=np.array([0.0, 0.5, 0.0]),
-        rx_pos=np.array([0.0, 0.5, 1.0, 1.5]), adc_start_time=4e-6,
-        idle_time=7e-6, frame_period=50e-3, iq_mode="complex",
-        tx_power_dbm=12.0, tx_gain_dbi=10.0, rx_gain_dbi=10.0,
-        noise_figure_db=14.0, system_loss_db=3.0, name="awr1843_like")
+    return RadarConfig.from_preset("awr1843_like", with_mount=False)
 
 
 def drone_24ghz() -> RadarConfig:
     """24 GHz surveillance radar: ΔR ≈ 1 m (B_eff = 150 MHz), Rmax ≈ 512 m.
 
-    2TX × 4RX (8 virtual ULA), vmax ≈ 26.0 m/s, Δv ≈ 0.41 m/s.
+    2TX × 4RX (8 virtual ULA), vmax ≈ 26.0 m/s, Δv ≈ 0.41 m/s. (shared/presets.json, no mount)
     """
-    n, fs = 512, 10e6
-    slope = 150e6 / (n / fs)
-    return RadarConfig(
-        fc=24.0e9, slope=slope, fs=fs, n_samples=n, chirp_period=60e-6,
-        n_chirps=128, tx_pos=np.array([0.0, 2.0]),
-        rx_pos=np.array([0.0, 0.5, 1.0, 1.5]), adc_start_time=4e-6,
-        idle_time=4e-6, frame_period=50e-3, iq_mode="complex",
-        tx_power_dbm=20.0, tx_gain_dbi=20.0, rx_gain_dbi=20.0,
-        noise_figure_db=10.0, system_loss_db=3.0, name="drone_24ghz")
+    return RadarConfig.from_preset("drone_24ghz", with_mount=False)
 
 
 def micro_doppler_24ghz() -> RadarConfig:
     """1TX × 4RX fast-chirp 24 GHz radar for micro-Doppler.
 
     Te = Tc = 20 µs → vmax ≈ 156 m/s (blade tips ±100 m/s unaliased),
-    frame period = M·Te (gap-free slow time for spectrograms), ΔR ≈ 0.6 m.
+    frame period = M·Te (gap-free slow time for spectrograms), ΔR ≈ 0.6 m. (shared/presets.json, no mount)
     """
-    n, fs, m, tc = 64, 5e6, 256, 20e-6
-    slope = 250e6 / (n / fs)
-    return RadarConfig(
-        fc=24.0e9, slope=slope, fs=fs, n_samples=n, chirp_period=tc,
-        n_chirps=m, tx_pos=np.array([0.0]), rx_pos=np.array([0.0, 0.5, 1.0, 1.5]),
-        adc_start_time=2e-6, idle_time=4e-6, frame_period=m * tc,
-        iq_mode="complex", tx_power_dbm=20.0, tx_gain_dbi=15.0, rx_gain_dbi=15.0,
-        noise_figure_db=10.0, system_loss_db=3.0, name="micro_doppler_24ghz")
+    return RadarConfig.from_preset("micro_doppler_24ghz", with_mount=False)
 
 
 PRESETS = {

@@ -1,0 +1,252 @@
+{
+ "schemaVersion": 1,
+ "conventionVersion": 3,
+ "description": "Radar presets: single source for both engines (docs/design/3d.md \u00a76.3). `config` uses the camelCase RadarConfig fields (SI units); `mount` is the radar pose in the world frame W (position [m], yaw/pitch/roll in degrees, rotZXY); `processing` overrides `processingDefaults`. Python: RadarConfig.from_preset(name); the legacy functions (automotive_77ghz() etc.) return the same config without the mount (v2 radar-frame golden files).",
+ "processingDefaults": {
+  "mti": false,
+  "rangeWindow": "hann",
+  "dopplerWindow": "hann",
+  "angleWindow": "rect",
+  "snrRefDb": 20.0,
+  "refRange": 10.0,
+  "amplitudeMode": "snr"
+ },
+ "presets": [
+  {
+   "name": "automotive_77ghz",
+   "description": "2TX x 4RX TDM-MIMO 77 GHz, 8-element lambda/2 virtual ULA; dR 0.39 m, Rmax 100 m, vmax 15.2 m/s.",
+   "config": {
+    "fc": 77000000000.0,
+    "slope": 15000000000000.0,
+    "fs": 10000000.0,
+    "nSamples": 256,
+    "chirpPeriod": 3.2e-05,
+    "nChirps": 128,
+    "txPos": [0.0,2.0],
+    "rxPos": [0.0,0.5,1.0,1.5],
+    "adcStartTime": 2e-06,
+    "idleTime": 3e-06,
+    "framePeriod": 0.05,
+    "iqMode": "complex",
+    "txPowerDbm": 12.0,
+    "txGainDbi": 10.0,
+    "rxGainDbi": 10.0,
+    "noiseFigureDb": 15.0,
+    "systemLossDb": 3.0,
+    "name": "automotive_77ghz"
+   },
+   "mount": {
+    "position": [0,0,0.5],
+    "yawDeg": 0,
+    "pitchDeg": 0,
+    "rollDeg": 0
+   },
+   "processing": {}
+  },
+  {
+   "name": "awr1843_like",
+   "description": "TI AWR1843-like 3TX x 4RX (TX1 elevated 0.5 lambda), 12 virtual channels.",
+   "config": {
+    "fc": 77000000000.0,
+    "slope": 30000000000000.0,
+    "fs": 10000000.0,
+    "nSamples": 256,
+    "chirpPeriod": 4e-05,
+    "nChirps": 64,
+    "txPos": [0.0,1.0,2.0],
+    "rxPos": [0.0,0.5,1.0,1.5],
+    "txPosZ": [0.0,0.5,0.0],
+    "adcStartTime": 4e-06,
+    "idleTime": 7e-06,
+    "framePeriod": 0.05,
+    "iqMode": "complex",
+    "txPowerDbm": 12.0,
+    "txGainDbi": 10.0,
+    "rxGainDbi": 10.0,
+    "noiseFigureDb": 14.0,
+    "systemLossDb": 3.0,
+    "name": "awr1843_like"
+   },
+   "mount": {
+    "position": [0,0,1.0],
+    "yawDeg": 0,
+    "pitchDeg": 0,
+    "rollDeg": 0
+   },
+   "processing": {}
+  },
+  {
+   "name": "drone_24ghz",
+   "description": "24 GHz surveillance radar, B_eff 150 MHz, Rmax 512 m, 2TX x 4RX.",
+   "config": {
+    "fc": 24000000000.0,
+    "slope": 2929687500000.0,
+    "fs": 10000000.0,
+    "nSamples": 512,
+    "chirpPeriod": 6e-05,
+    "nChirps": 128,
+    "txPos": [0.0,2.0],
+    "rxPos": [0.0,0.5,1.0,1.5],
+    "adcStartTime": 4e-06,
+    "idleTime": 4e-06,
+    "framePeriod": 0.05,
+    "iqMode": "complex",
+    "txPowerDbm": 20.0,
+    "txGainDbi": 20.0,
+    "rxGainDbi": 20.0,
+    "noiseFigureDb": 10.0,
+    "systemLossDb": 3.0,
+    "name": "drone_24ghz"
+   },
+   "mount": {
+    "position": [0,0,1.5],
+    "yawDeg": 0,
+    "pitchDeg": 10,
+    "rollDeg": 0
+   },
+   "processing": {}
+  },
+  {
+   "name": "micro_doppler_24ghz",
+   "description": "1TX x 4RX fast-chirp 24 GHz micro-Doppler radar, Te = 20 us (vmax 156 m/s), frame = M Te (gap-free).",
+   "config": {
+    "fc": 24000000000.0,
+    "slope": 19531250000000.0,
+    "fs": 5000000.0,
+    "nSamples": 64,
+    "chirpPeriod": 2e-05,
+    "nChirps": 256,
+    "txPos": [0.0],
+    "rxPos": [0.0,0.5,1.0,1.5],
+    "adcStartTime": 2e-06,
+    "idleTime": 4e-06,
+    "framePeriod": 0.00512,
+    "iqMode": "complex",
+    "txPowerDbm": 20.0,
+    "txGainDbi": 15.0,
+    "rxGainDbi": 15.0,
+    "noiseFigureDb": 10.0,
+    "systemLossDb": 3.0,
+    "name": "micro_doppler_24ghz"
+   },
+   "mount": {
+    "position": [0,0,1.0],
+    "yawDeg": 0,
+    "pitchDeg": 0,
+    "rollDeg": 0
+   },
+   "processing": {}
+  },
+  {
+   "name": "web_automotive_short",
+   "description": "Former web 'automotive' preset: S = 30 MHz/us, Tc 40 us, ramp 30 us.",
+   "config": {
+    "fc": 77000000000.0,
+    "slope": 30000000000000.0,
+    "fs": 10000000.0,
+    "nSamples": 256,
+    "chirpPeriod": 4e-05,
+    "nChirps": 128,
+    "txPos": [0.0,2.0],
+    "rxPos": [0.0,0.5,1.0,1.5],
+    "adcStartTime": 0.0,
+    "idleTime": 1e-05,
+    "framePeriod": 0.05,
+    "iqMode": "complex",
+    "txPowerDbm": 12.0,
+    "txGainDbi": 10.0,
+    "rxGainDbi": 10.0,
+    "noiseFigureDb": 12.0,
+    "systemLossDb": 3.0,
+    "name": "web_automotive_short"
+   },
+   "mount": {
+    "position": [0,0,0.5],
+    "yawDeg": 0,
+    "pitchDeg": 0,
+    "rollDeg": 0
+   },
+   "processing": {
+    "snrRefDb": 10,
+    "refRange": 10
+   }
+  },
+  {
+   "name": "web_drone_1tx",
+   "description": "Former web 'drone' preset: 24 GHz 1TX x 4RX, B_eff 150 MHz over a 100 us ADC window, Tc 110 us, M 256.",
+   "config": {
+    "fc": 24000000000.0,
+    "slope": 1500000000000.0,
+    "fs": 5120000.0,
+    "nSamples": 512,
+    "chirpPeriod": 0.00011,
+    "nChirps": 256,
+    "txPos": [0.0],
+    "rxPos": [0.0,0.5,1.0,1.5],
+    "adcStartTime": 0.0,
+    "idleTime": 5e-06,
+    "framePeriod": 0.1,
+    "iqMode": "complex",
+    "txPowerDbm": 12.0,
+    "txGainDbi": 10.0,
+    "rxGainDbi": 10.0,
+    "noiseFigureDb": 12.0,
+    "systemLossDb": 3.0,
+    "name": "web_drone_1tx"
+   },
+   "mount": {
+    "position": [0,0,1.5],
+    "yawDeg": 0,
+    "pitchDeg": 10,
+    "rollDeg": 0
+   },
+   "processing": {
+    "snrRefDb": 0,
+    "refRange": 100
+   }
+  },
+  {
+   "name": "web_micro_doppler_duty",
+   "description": "Former web 'micro' preset: 24 GHz fast chirp (Tc 20 us, M 256) with a 50 ms frame (10 % duty: slow time has gaps).",
+   "config": {
+    "fc": 24000000000.0,
+    "slope": 15625000000000.0,
+    "fs": 8000000.0,
+    "nSamples": 128,
+    "chirpPeriod": 2e-05,
+    "nChirps": 256,
+    "txPos": [0.0],
+    "rxPos": [0.0,0.5,1.0,1.5],
+    "adcStartTime": 0.0,
+    "idleTime": 4e-06,
+    "framePeriod": 0.05,
+    "iqMode": "complex",
+    "txPowerDbm": 12.0,
+    "txGainDbi": 10.0,
+    "rxGainDbi": 10.0,
+    "noiseFigureDb": 12.0,
+    "systemLossDb": 3.0,
+    "name": "web_micro_doppler_duty"
+   },
+   "mount": {
+    "position": [0,0,1.0],
+    "yawDeg": 0,
+    "pitchDeg": 0,
+    "rollDeg": 0
+   },
+   "processing": {
+    "snrRefDb": 5,
+    "refRange": 10,
+    "cfar": {
+     "type": "CA",
+     "pfa": 1e-05,
+     "guardR": 2,
+     "guardD": 3,
+     "trainR": 6,
+     "trainD": 6,
+     "osRank": 0.75
+    }
+   }
+  }
+ ]
+}

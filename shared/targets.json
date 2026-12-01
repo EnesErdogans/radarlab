@@ -1,0 +1,631 @@
+{
+ "schemaVersion": 1,
+ "conventionVersion": 3,
+ "description": "Per-class TargetSpec defaults (docs/design/3d.md \u00a72.1, \u00a72.8): deep-merged under every spec (spec wins; lists are replaced). Body frame x right, y forward, z up; lengths in m; angles in rad unless the key ends in Deg; null = drawn from mulberry32(seed) or derived (see the class notes). Primitive axes are rows [e1,e2,e3] in the parent (body) frame; host = index of the occluder box the primitive sits on (skipped in its own occlusion test) or null.",
+ "notes": {
+  "drone": "Draws: psi0_k = 2 pi u_k, k = 0..nRotors-1 (always drawn; an explicit psi0 list overrides). rpm_k = rpmHover sqrt(|f|/g) (1 + rpmOffsets_k), f the multirotor specific force (attitude drag) at the sample time.",
+  "bird": "Draws: u0 -> tau0 = u0/f (explicit tau0 overrides). flapFreqHz null -> 6.0 (mass/0.35)^(-1/3).",
+  "pedestrian": "Draws: u0 -> phase0. Lengths of the gait chain come from shared/gait_boulic.json segments (fractions of height); the ellipsoid/box/foot numbers here are for H = 1.8 m and scale with height/1.8.",
+  "cyclist": "Draws: u0 -> crank chi0 = 2 pi u0, u1 -> front wheel, u2 -> rear wheel. Leg hip x = +-pedalX.",
+  "car": "Static primitives and occluder boxes (no wheel rotation)."
+ },
+ "classes": {
+  "point": {
+   "attitude": {
+    "mode": "fixed"
+   },
+   "params": {
+    "rcs": 1.0
+   },
+   "swerling": 0,
+   "rcsScaleDb": 0.0
+  },
+  "sphere": {
+   "attitude": {
+    "mode": "fixed"
+   },
+   "params": {
+    "radius": 0.1,
+    "material": "pec"
+   },
+   "swerling": 0,
+   "rcsScaleDb": 0.0
+  },
+  "corner": {
+   "attitude": {
+    "mode": "fixed"
+   },
+   "params": {
+    "a": 0.1,
+    "material": "pec",
+    "aimAtRadar": true
+   },
+   "swerling": 0,
+   "rcsScaleDb": 0.0
+  },
+  "custom": {
+   "attitude": {
+    "mode": "fixed"
+   },
+   "params": {},
+   "swerling": 0,
+   "rcsScaleDb": 0.0
+  },
+  "drone": {
+   "attitude": {
+    "mode": "multirotor",
+    "yawMode": "velocity",
+    "vMin": 0.1,
+    "drag": [0.35,0.0]
+   },
+   "swerling": 0,
+   "rcsScaleDb": 0.0,
+   "params": {
+    "nRotors": 4,
+    "nBlades": 2,
+    "armLength": 0.175,
+    "rotorZ": 0.02,
+    "rpmHover": 6000.0,
+    "rpmOffsets": null,
+    "psi0": null,
+    "bladeLength": 0.12,
+    "bladeRoot": 0.02,
+    "bladeChord": 0.02,
+    "bladePitchDeg": 12.0,
+    "bladeEdgeRadius": 0.001,
+    "bladeMaterial": "abs_2mm",
+    "hullSemiAxes": [0.09,0.12,0.045],
+    "hullMaterial": "abs",
+    "coreSemiAxes": [0.05,0.07,0.025],
+    "coreMaterial": "aluminium",
+    "motorRadius": 0.014,
+    "motorLength": 0.02,
+    "motorMaterial": "aluminium",
+    "armRadius": 0.008,
+    "armInner": 0.05,
+    "frameMaterial": "abs",
+    "cameraRadius": 0.025,
+    "cameraPos": [0.0,0.08,-0.06],
+    "cameraMaterial": "aluminium"
+   }
+  },
+  "bird": {
+   "attitude": {
+    "mode": "path",
+    "vMin": 0.1
+   },
+   "swerling": 0,
+   "rcsScaleDb": 0.0,
+   "params": {
+    "mass": 0.35,
+    "flapFreqHz": null,
+    "nFlap": 4,
+    "glideSeconds": 0.0,
+    "tau0": null,
+    "psi10Deg": 10.0,
+    "A1Deg": 35.0,
+    "A2Deg": 25.0,
+    "phi2Deg": -30.0,
+    "AxiDeg": 15.0,
+    "phixiDeg": 90.0,
+    "AzetaDeg": 20.0,
+    "phizetaDeg": 90.0,
+    "shoulder": [0.04,0.03,0.01],
+    "L1": 0.1,
+    "L2": 0.2,
+    "chord": 0.12,
+    "upperRadius": 0.012,
+    "bodySemiAxes": [0.045,0.14,0.05],
+    "bodyMaterial": "bird_body",
+    "wingMaterial": "feathers"
+   }
+  },
+  "pedestrian": {
+   "attitude": {
+    "mode": "ground",
+    "vMin": 0.1
+   },
+   "swerling": 0,
+   "rcsScaleDb": 0.0,
+   "params": {
+    "height": 1.8,
+    "phase0": null,
+    "material": "skin",
+    "vStand": 0.05,
+    "headSemiAxes": [0.09,0.1,0.12],
+    "torsoSemiAxes": [0.16,0.11,0.28],
+    "upperArmRadius": 0.045,
+    "forearmRadius": 0.04,
+    "thighRadius": 0.07,
+    "shankRadius": 0.055,
+    "footSemiAxes": [0.045,0.12,0.04],
+    "footOffset": [0.0,0.07,-0.0302],
+    "heelOffset": [0.0,-0.06,-0.0702],
+    "ballOffset": [0.0,0.14,-0.0702],
+    "torsoBoxHalf": [0.17,0.12,0.3]
+   }
+  },
+  "cyclist": {
+   "attitude": {
+    "mode": "ground",
+    "vMin": 0.1
+   },
+   "swerling": 0,
+   "rcsScaleDb": 0.0,
+   "params": {
+    "wheelRadius": 0.34,
+    "wheelbase": 1.02,
+    "nSpokes": 32,
+    "spokeInset": 0.03,
+    "spokeRadius": 0.001,
+    "spokeMaterial": "steel",
+    "nRim": 24,
+    "rimWireRadius": 0.01,
+    "rimMaterial": "aluminium",
+    "bottomBracket": [0.0,0.0,0.28],
+    "crankLength": 0.17,
+    "gearRatio": 2.8,
+    "pedalX": 0.08,
+    "pedalRadius": 0.03,
+    "pedalMaterial": "aluminium",
+    "tubeRadius": 0.017,
+    "frameMaterial": "aluminium",
+    "frameTubes": [
+     [
+      [0,0,0.28],
+      [0,-0.17,0.85]
+     ],
+     [
+      [0,-0.15,0.8],
+      [0,0.4,0.8]
+     ],
+     [
+      [0,0.03,0.3],
+      [0,0.4,0.72]
+     ],
+     [
+      [0,0.41,0.75],
+      [0,0.51,0.34]
+     ]
+    ],
+    "hip": [0.0,-0.25,0.95],
+    "thigh": 0.441,
+    "shank": 0.443,
+    "thighRadius": 0.07,
+    "shankRadius": 0.055,
+    "torsoPitchDeg": 40.0,
+    "torsoSemiAxes": [0.16,0.11,0.28],
+    "headCentre": [0.0,0.17,1.52],
+    "headSemiAxes": [0.09,0.1,0.12],
+    "shoulders": [
+     [0.18,0.06,1.36],
+     [-0.18,0.06,1.36]
+    ],
+    "hands": [
+     [0.24,0.42,1.02],
+     [-0.24,0.42,1.02]
+    ],
+    "armRadius": 0.045,
+    "riderMaterial": "skin"
+   }
+  },
+  "car": {
+   "attitude": {
+    "mode": "ground",
+    "vMin": 0.1
+   },
+   "swerling": 0,
+   "rcsScaleDb": 0.0,
+   "params": {
+    "primitives": [
+     {
+      "name": "front",
+      "kind": "curvedPanel",
+      "c": [0,2.25,0.625],
+      "axes": [
+       [-1,0,0],
+       [0,0,1],
+       [0,1,0]
+      ],
+      "a": 1.7,
+      "b": 0.6,
+      "rho1": 3.0,
+      "rho2": 1.5,
+      "material": "paint_steel",
+      "host": 0
+     },
+     {
+      "name": "rear",
+      "kind": "curvedPanel",
+      "c": [0,-2.25,0.625],
+      "axes": [
+       [1,0,0],
+       [0,0,1],
+       [0,-1,0]
+      ],
+      "a": 1.7,
+      "b": 0.6,
+      "rho1": 3.0,
+      "rho2": 1.5,
+      "material": "paint_steel",
+      "host": 0
+     },
+     {
+      "name": "sideRight",
+      "kind": "curvedPanel",
+      "c": [0.9,0,0.625],
+      "axes": [
+       [0,1,0],
+       [0,0,1],
+       [1,0,0]
+      ],
+      "a": 4.3,
+      "b": 0.6,
+      "rho1": 20.0,
+      "rho2": 2.0,
+      "material": "paint_steel",
+      "host": 0
+     },
+     {
+      "name": "sideLeft",
+      "kind": "curvedPanel",
+      "c": [-0.9,0,0.625],
+      "axes": [
+       [0,-1,0],
+       [0,0,1],
+       [-1,0,0]
+      ],
+      "a": 4.3,
+      "b": 0.6,
+      "rho1": 20.0,
+      "rho2": 2.0,
+      "material": "paint_steel",
+      "host": 0
+     },
+     {
+      "name": "bonnet",
+      "kind": "curvedPanel",
+      "c": [0,1.625,1.0],
+      "axes": [
+       [1,0,0],
+       [0,0.984807753012208,-0.17364817766693],
+       [0,0.17364817766693,0.984807753012208]
+      ],
+      "a": 1.6,
+      "b": 1.2,
+      "rho1": 5.0,
+      "rho2": 5.0,
+      "material": "paint_steel",
+      "host": 0
+     },
+     {
+      "name": "roof",
+      "kind": "curvedPanel",
+      "c": [0,-0.2,1.45],
+      "axes": [
+       [1,0,0],
+       [0,1,0],
+       [0,0,1]
+      ],
+      "a": 1.4,
+      "b": 1.8,
+      "rho1": 6.0,
+      "rho2": 4.0,
+      "material": "paint_steel",
+      "host": 1
+     },
+     {
+      "name": "windscreen",
+      "kind": "curvedPanel",
+      "c": [0,0.75,1.225],
+      "axes": [
+       [1,0,0],
+       [0,0.866025403784439,-0.5],
+       [0,0.5,0.866025403784439]
+      ],
+      "a": 1.4,
+      "b": 0.8,
+      "rho1": 4.0,
+      "rho2": 4.0,
+      "material": "glass",
+      "host": 1
+     },
+     {
+      "name": "rearWindow",
+      "kind": "curvedPanel",
+      "c": [0,-1.15,1.225],
+      "axes": [
+       [1,0,0],
+       [0,0.766044443118978,0.642787609686539],
+       [0,-0.642787609686539,0.766044443118978]
+      ],
+      "a": 1.3,
+      "b": 0.6,
+      "rho1": 4.0,
+      "rho2": 4.0,
+      "material": "glass",
+      "host": 1
+     },
+     {
+      "name": "sideWindowRight",
+      "kind": "curvedPanel",
+      "c": [0.8,-0.2,1.225],
+      "axes": [
+       [0,1,0],
+       [0,0,1],
+       [1,0,0]
+      ],
+      "a": 2.0,
+      "b": 0.4,
+      "rho1": 20.0,
+      "rho2": 3.0,
+      "material": "glass",
+      "host": 1
+     },
+     {
+      "name": "sideWindowLeft",
+      "kind": "curvedPanel",
+      "c": [-0.8,-0.2,1.225],
+      "axes": [
+       [0,-1,0],
+       [0,0,1],
+       [-1,0,0]
+      ],
+      "a": 2.0,
+      "b": 0.4,
+      "rho1": 20.0,
+      "rho2": 3.0,
+      "material": "glass",
+      "host": 1
+     },
+     {
+      "name": "plateFront",
+      "kind": "plate",
+      "c": [0,2.26,0.45],
+      "axes": [
+       [-1,0,0],
+       [0,0,1],
+       [0,1,0]
+      ],
+      "a": 0.52,
+      "b": 0.11,
+      "material": "aluminium",
+      "host": 0
+     },
+     {
+      "name": "plateRear",
+      "kind": "plate",
+      "c": [0,-2.26,0.45],
+      "axes": [
+       [1,0,0],
+       [0,0,1],
+       [0,-1,0]
+      ],
+      "a": 0.52,
+      "b": 0.11,
+      "material": "aluminium",
+      "host": 0
+     },
+     {
+      "name": "retroRight",
+      "kind": "trihedral",
+      "c": [0.7,-2.25,0.6],
+      "axes": [
+       [1,0,0],
+       [0,0,1],
+       [0,-1,0]
+      ],
+      "a": 0.04,
+      "material": "pec",
+      "host": 0
+     },
+     {
+      "name": "retroLeft",
+      "kind": "trihedral",
+      "c": [-0.7,-2.25,0.6],
+      "axes": [
+       [1,0,0],
+       [0,0,1],
+       [0,-1,0]
+      ],
+      "a": 0.04,
+      "material": "pec",
+      "host": 0
+     },
+     {
+      "name": "treadRF",
+      "kind": "cylinder",
+      "c": [0.8,1.4,0.32],
+      "axes": [
+       [1,0,0],
+       [0,1,0],
+       [0,0,1]
+      ],
+      "radius": 0.32,
+      "length": 0.22,
+      "material": "rubber",
+      "host": null
+     },
+     {
+      "name": "sidewallRF",
+      "kind": "plate",
+      "c": [0.91,1.4,0.32],
+      "axes": [
+       [0,1,0],
+       [0,0,1],
+       [1,0,0]
+      ],
+      "a": 0.57,
+      "b": 0.57,
+      "material": "rubber",
+      "host": null
+     },
+     {
+      "name": "hubRF",
+      "kind": "plate",
+      "c": [0.915,1.4,0.32],
+      "axes": [
+       [0,1,0],
+       [0,0,1],
+       [1,0,0]
+      ],
+      "a": 0.2,
+      "b": 0.2,
+      "material": "aluminium",
+      "host": null
+     },
+     {
+      "name": "treadRB",
+      "kind": "cylinder",
+      "c": [0.8,-1.4,0.32],
+      "axes": [
+       [1,0,0],
+       [0,1,0],
+       [0,0,1]
+      ],
+      "radius": 0.32,
+      "length": 0.22,
+      "material": "rubber",
+      "host": null
+     },
+     {
+      "name": "sidewallRB",
+      "kind": "plate",
+      "c": [0.91,-1.4,0.32],
+      "axes": [
+       [0,1,0],
+       [0,0,1],
+       [1,0,0]
+      ],
+      "a": 0.57,
+      "b": 0.57,
+      "material": "rubber",
+      "host": null
+     },
+     {
+      "name": "hubRB",
+      "kind": "plate",
+      "c": [0.915,-1.4,0.32],
+      "axes": [
+       [0,1,0],
+       [0,0,1],
+       [1,0,0]
+      ],
+      "a": 0.2,
+      "b": 0.2,
+      "material": "aluminium",
+      "host": null
+     },
+     {
+      "name": "treadLF",
+      "kind": "cylinder",
+      "c": [-0.8,1.4,0.32],
+      "axes": [
+       [1,0,0],
+       [0,1,0],
+       [0,0,1]
+      ],
+      "radius": 0.32,
+      "length": 0.22,
+      "material": "rubber",
+      "host": null
+     },
+     {
+      "name": "sidewallLF",
+      "kind": "plate",
+      "c": [-0.91,1.4,0.32],
+      "axes": [
+       [0,-1,0],
+       [0,0,1],
+       [-1,0,0]
+      ],
+      "a": 0.57,
+      "b": 0.57,
+      "material": "rubber",
+      "host": null
+     },
+     {
+      "name": "hubLF",
+      "kind": "plate",
+      "c": [-0.915,1.4,0.32],
+      "axes": [
+       [0,-1,0],
+       [0,0,1],
+       [-1,0,0]
+      ],
+      "a": 0.2,
+      "b": 0.2,
+      "material": "aluminium",
+      "host": null
+     },
+     {
+      "name": "treadLB",
+      "kind": "cylinder",
+      "c": [-0.8,-1.4,0.32],
+      "axes": [
+       [1,0,0],
+       [0,1,0],
+       [0,0,1]
+      ],
+      "radius": 0.32,
+      "length": 0.22,
+      "material": "rubber",
+      "host": null
+     },
+     {
+      "name": "sidewallLB",
+      "kind": "plate",
+      "c": [-0.91,-1.4,0.32],
+      "axes": [
+       [0,-1,0],
+       [0,0,1],
+       [-1,0,0]
+      ],
+      "a": 0.57,
+      "b": 0.57,
+      "material": "rubber",
+      "host": null
+     },
+     {
+      "name": "hubLB",
+      "kind": "plate",
+      "c": [-0.915,-1.4,0.32],
+      "axes": [
+       [0,-1,0],
+       [0,0,1],
+       [-1,0,0]
+      ],
+      "a": 0.2,
+      "b": 0.2,
+      "material": "aluminium",
+      "host": null
+     }
+    ],
+    "occluders": [
+     {
+      "name": "lowerBody",
+      "c": [0,0,0.625],
+      "half": [0.9,2.25,0.375],
+      "axes": [
+       [1,0,0],
+       [0,1,0],
+       [0,0,1]
+      ],
+      "opaque": true
+     },
+     {
+      "name": "cabin",
+      "c": [0,-0.2,1.225],
+      "half": [0.8,1.2,0.225],
+      "axes": [
+       [1,0,0],
+       [0,1,0],
+       [0,0,1]
+      ],
+      "opaque": true
+     }
+    ]
+   }
+  }
+ }
+}
