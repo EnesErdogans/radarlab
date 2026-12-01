@@ -832,33 +832,45 @@ export class MicroPanel extends CanvasPanel {
     const f = this.app.frame();
     const c = this.s.begin();
     if (!f) return;
-    const { d } = f;
-    const { specCols: cols, specNfft: nf, M, specWin } = f.meta;
-    const cpf = Math.floor((M - specWin) / (specWin >> 2)) + 1;
-    const vSpan = d.lambda / (4 * d.te);
+    const m = f.meta;
+    const { specCols: cols, specNfft: nf } = m;
+    // true time axis in seconds (S2-F7): the image spans [t_end − span, t_end]; gaps stay empty
+    const vSpan = m.specVSpan;
     const rect = plotRect(this.s, { ...MARGIN, r: 44, t: 22 });
-    const a = makeAxes(rect, -cols / cpf, 0, -vSpan, vSpan);
+    const a = makeAxes(rect, m.specTEnd - m.specSpan, m.specTEnd, -vSpan, vSpan);
     this.axes = a;
-    const [lo, hi] = this.ar.update(f.bufs.specDb, 0.6, 45, 25);
-    this.hm.ensure(cols, nf);
-    this.hm.fill(f.bufs.specDb, (col, row) => col * nf + (nf - 1 - row), lo, hi, 'inferno');
-    this.hm.draw(c, rect, true);
-    drawAxes(c, a, `${t('time')} [${t('frames')}]`, `${t('velocity')} [m/s]`, { grid: false });
-    drawColorbar(c, { x: rect.x + rect.w + 6, y: rect.y, w: 8, h: rect.h }, lo, hi, 'inferno');
+    if (m.specFilled > 0) {
+      const [lo, hi] = this.ar.update(f.bufs.specDb, 0.6, 45, 25);
+      this.hm.ensure(cols, nf);
+      this.hm.fill(f.bufs.specDb, (col, row) => col * nf + (nf - 1 - row), lo, hi, 'inferno');
+      this.hm.draw(c, rect, true);
+      drawColorbar(c, { x: rect.x + rect.w + 6, y: rect.y, w: 8, h: rect.h }, lo, hi, 'inferno');
+    } else {
+      // S7-F7: no heatmap and no colour scale before the first STFT column exists
+      c.fillStyle = THEME.text;
+      c.font = THEME.fontSmall;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(t('noSpecData'), rect.x + rect.w / 2, rect.y + rect.h / 2);
+    }
+    drawAxes(c, a, `${t('time')} [${t('seconds')}]`, `${t('velocity')} [m/s]`, { grid: false });
     const tr = selTruth(f, this.app.selectedId());
     c.font = THEME.fontSmall;
     c.fillStyle = THEME.text;
     c.textAlign = 'left';
     c.textBaseline = 'middle';
+    const info = t('specInfo', { w: (m.specWinSec * 1e3).toFixed(m.specWinSec < 0.01 ? 2 : 1), dv: m.specDv.toFixed(m.specDv < 1 ? 2 : 1) }) + (m.specGapped ? ` · ${t('specGaps')}` : '');
     if (tr) {
+      // S7-F2: tip speed Ω·L and the 3-D-LOS radial extent (blade tips, wing tips, feet) instead of the blade centre
+      const tip = tr.tipSpeed > 0 ? ` · ${t('tipSpeed', { v: tr.tipSpeed.toFixed(1) })}` : '';
       const extra = tr.maxMicro > 0.1 ? ` · ${t('microParts', { v: tr.maxMicro.toFixed(1) })}` : '';
-      c.fillText(`${t('selected')}: ${typeName(tr)} · R = ${tr.range.toFixed(1)} m${extra}`, rect.x, 11);
-    } else c.fillText(t('noSel'), rect.x, 11);
+      c.fillText(`${t('selected')}: ${typeName(tr)} · R = ${tr.range.toFixed(1)} m${tip}${extra} · ${info}`, rect.x, 11);
+    } else c.fillText(`${t('noSel')} · ${info}`, rect.x, 11);
   }
   protected hover(p: { x: number; y: number }): void {
     const a = this.axes;
     if (!a || !this.inside(p)) return this.setReadout('');
-    this.setReadout(`v = ${a.iy(p.y).toFixed(2)} m/s · t = ${a.ix(p.x).toFixed(1)} ${t('frames')}`);
+    this.setReadout(`v = ${a.iy(p.y).toFixed(2)} m/s · t = ${a.ix(p.x).toFixed(3)} ${t('seconds')}`);
   }
 }
 

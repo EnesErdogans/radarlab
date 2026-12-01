@@ -6,12 +6,13 @@
 // R_pel·(±hipWidth/2·H, 0, 0); the lateral sway moves the upper body only.
 import type { Axes, Vec3 } from '../../em/vec';
 import type { AttitudeState } from '../../geom/attitude';
-import { DEG, matVec, rotZXY, type Mat3 } from '../../geom/frames';
+import { DEG, matVec, omegaFromEulerRates, rotZXY, type Mat3 } from '../../geom/frames';
 import type { TrajState } from '../../geom/trajectory';
 import { sharedJson } from '../../shared';
 import { mulberry32 } from '../rng';
 import type { ClassModel, ModelCtx, Part } from './model';
-import { TWO_PI, add3, axesFromE3, axpy, mul3, sub3 } from './util';
+import { add3, axpy, crs, mul3, rxAxes } from './util';
+import { fromLocal } from '../../em/vec';
 
 export interface PedestrianParams {
   height: number;
@@ -40,29 +41,33 @@ interface GaitFile {
 
 export class Gait {
   constructor(readonly g: GaitFile) {}
-  /** Channel value and d/dϕ at phase ϕ (cycles) and RV (linear between breakpoints, clamped). Raw units. */
-  eval(name: string, phase: number, rv: number): [number, number] {
+  /** (a0, a, b) linearly interpolated in RV (clamped), as the Python reference. */
+  private coef(name: string, rv: number): Coef | null {
     const tab = this.g.channels[name];
-    if (!tab) return [0, 0];
-    const rvs = this.g.rvBreakpoints;
-    const x = Math.min(Math.max(rv, rvs[0]), rvs[rvs.length - 1]);
+    if (!tab) return null;
+    const bp = this.g.rvBreakpoints;
+    const r = Math.min(Math.max(rv, bp[0]), bp[bp.length - 1]);
     let i = 0;
-    while (i < rvs.length - 2 && x > rvs[i + 1]) i++;
-    const w = (x - rvs[i]) / (rvs[i + 1] - rvs[i]);
-    const one = (c: Coef): [number, number] => {
-      let v = c.a0,
-        d = 0;
-      for (let n = 1; n <= c.a.length; n++) {
-        const cs = Math.cos(TWO_PI * n * phase),
-          sn = Math.sin(TWO_PI * n * phase);
-        v += c.a[n - 1] * cs + c.b[n - 1] * sn;
-        d += TWO_PI * n * (-c.a[n - 1] * sn + c.b[n - 1] * cs);
-      }
-      return [v, d];
-    };
-    const [v0, d0] = one(tab[i]),
-      [v1, d1] = one(tab[i + 1]);
-    return [v0 + w * (v1 - v0), d0 + w * (d1 - d0)];
+    while (i < bp.length - 2 && r >= bp[i + 1]) i++;
+    const w = (r - bp[i]) / (bp[i + 1] - bp[i]);
+    const A = tab[i],
+      B = tab[i + 1];
+    return { a0: (1 - w) * A.a0 + w * B.a0, a: A.a.map((x, n) => (1 - w) * x + w * B.a[n]), b: A.b.map((x, n) => (1 - w) * x + w * B.b[n]) };
+  }
+  /** Channel value and d/dϕ at phase ϕ (cycles) and RV. Raw units (deg, or H_T for pelvis translations). */
+  eval(name: string, phase: number, rv: number): [number, number] {
+    const c = this.coef(name, rv);
+    if (!c) return [0, 0];
+    let v = c.a0,
+      d = 0;
+    for (let n = 1; n <= c.a.length; n++) {
+      const arg = 2 * Math.PI * n * phase;
+      const cs = Math.cos(arg),
+        sn = Math.sin(arg);
+      v += c.a[n - 1] * cs + c.b[n - 1] * sn;
+      d += 2 * Math.PI * n * (-c.a[n - 1] * sn + c.b[n - 1] * cs);
+    }
+    return [v, d];
   }
   seg(name: string): number {
     return this.g.segments[name] as number;
@@ -85,171 +90,183 @@ const sag = (a: number, ad: number): [Vec3, Vec3] => [
   [0, Math.cos(a) * ad, Math.sin(a) * ad],
 ];
 
-/** d/dt of rotZXY(ψ, θ, φ) by central difference of the analytic angle rates (exact to O(ε²) in ε, ε = 1e-6 rad). */
-function rotAndRate(psi: number, th: number, ph: number, dpsi: number, dth: number, dph: number): [Mat3, Mat3] {
-  const e = 1e-6;
-  const R = rotZXY(psi, th, ph);
-  const Rp = rotZXY(psi + e * dpsi, th + e * dth, ph + e * dph),
-    Rm = rotZXY(psi - e * dpsi, th - e * dth, ph - e * dph);
-  return [R, R.map((_, i) => (Rp[i] - Rm[i]) / (2 * e))];
-}
-
+type PV = [Vec3, Vec3];
 export interface Skeleton {
   rv: number;
-  pelvis: Vec3;
-  pelvisD: Vec3;
-  upper: Vec3; // upper-body reference (lateral sway applied)
-  upperD: Vec3;
-  legs: { hip: Vec3; hipD: Vec3; knee: Vec3; kneeD: Vec3; ankle: Vec3; ankleD: Vec3; gamma: number; dgamma: number }[];
-  arms: { sh: Vec3; shD: Vec3; el: Vec3; elD: Vec3; hand: Vec3; handD: Vec3 }[];
+  Rp: Mat3;
+  wp: Vec3;
+  Pu: Vec3;
+  Pud: Vec3;
+  legs: { hip: PV; knee: PV; ankle: PV; thigh: [number, number]; shankA: [number, number]; foot: [number, number] }[];
+  arms: { shoulder: PV; elbow: PV; upper: [number, number]; fore: [number, number] }[];
 }
 
+/**
+ * Port of the Python PedestrianTarget3D. Emission order: torso (host of the torso box), head, R upper arm,
+ * R forearm, L upper arm, L forearm, R thigh, R shank, R foot, L thigh, L shank, L foot.
+ */
 export class PedestrianModel implements ClassModel {
-  readonly occluders;
-  readonly nParts = 13;
+  readonly nParts = 12;
   readonly centre: Vec3;
   readonly phi0: number;
+  readonly H: number;
+  readonly HT: number;
   readonly gait = gait();
+  private profile: [number, number, number][];
   constructor(
     readonly p: PedestrianParams,
     ctx: ModelCtx,
+    profile: [number, number, number][] | null,
   ) {
-    const H = p.height;
     const u0 = mulberry32(ctx.seed)(); // draw ϕ0 = u0 (always drawn)
     this.phi0 = p.phase0 ?? u0;
-    this.centre = [0, 0, 0.5 * (this.gait.seg('hipHeight') + this.gait.seg('shoulderHeight')) * H];
-    this.occluders = [{ c: this.centre, half: mul3(p.torsoBoxHalf, H / 1.8) }];
+    this.H = p.height;
+    this.HT = 0.53 * this.H;
+    if (!profile) throw new Error('pedestrian: the trajectory needs piecewise-constant horizontal speed (cv/ct/waypoints)');
+    this.profile = profile;
+    this.centre = [0, 0, (this.gait.seg('hipHeight') + 0.144) * this.H];
   }
 
-  /** RV, T_c and gait phase ϕ(t) = ϕ0 + t/T_c (piecewise-constant speed). */
-  phase(t: number, tr: TrajState): { rv: number; Tc: number; phi: number; dphi: number } {
-    const V = Math.hypot(tr.v[0], tr.v[1]);
-    if (V < this.p.vStand) return { rv: 0, Tc: Infinity, phi: this.phi0, dphi: 0 };
-    const rv = V / (this.gait.seg('HT') * this.p.height);
-    const Tc = 1.346 / Math.sqrt(rv);
-    return { rv, Tc, phi: this.phi0 + t / Tc, dphi: 1 / Tc };
+  occluders(t: number) {
+    const sk = this.skeleton(t);
+    const o = matVec(sk.Rp, [0, 0, 0.144 * this.H]);
+    const R = sk.Rp;
+    return [{ c: add3(sk.Pu, o), axes: [[R[0], R[3], R[6]], [R[1], R[4], R[7]], [R[2], R[5], R[8]]] as Axes, half: mul3(this.p.torsoBoxHalf, this.H / 1.8) }];
   }
 
-  skeleton(t: number, tr: TrajState): Skeleton {
-    const H = this.p.height,
+  /** (ϕ, dϕ/dt, RV used for the tables) at time t over the piecewise-constant speed profile. */
+  gaitState(t: number): { phi: number; rate: number; rv: number } {
+    let phi = this.phi0,
+      rate = 0,
+      rv = 0.5;
+    const clip = (x: number, a: number, b: number) => Math.min(Math.max(x, a), b);
+    for (const [t0, t1, V] of this.profile) {
+      if (V < this.p.vStand) continue;
+      const r = V / this.HT;
+      const k = 1 / (1.346 / Math.sqrt(r));
+      phi += k * (clip(t, t0, t1) - clip(0, t0, t1));
+      if (t >= t0 && t < t1) {
+        rate = k;
+        rv = r;
+      }
+    }
+    return { phi, rate, rv };
+  }
+
+  skeleton(t: number): Skeleton {
+    const H = this.H,
+      HT = this.HT,
       g = this.gait,
       S = (n: string) => g.seg(n) * H;
-    const HT = g.seg('HT') * H;
-    const { rv, phi, dphi } = this.phase(t, tr);
-    const ang = (n: string, ph: number): [number, number] => {
+    const { phi, rate, rv } = this.gaitState(t);
+    const ch = (n: string, ph: number, deg = true): [number, number] => {
       const [v, d] = g.eval(n, ph, rv);
-      return [v * DEG, d * dphi * DEG];
+      return deg ? [v * DEG, d * rate * DEG] : [v, d * rate];
     };
-    const tr3 = (n: string): [number, number] => {
-      const [v, d] = g.eval(n, phi, rv);
-      return [v * HT, d * dphi * HT];
+    const [fwd, fwdd] = ch('pelvisFwd', phi, false),
+      [vert, vertd] = ch('pelvisVert', phi, false),
+      [lat, latd] = ch('pelvisLat', phi, false);
+    const [rot, rotd] = ch('pelvisRot', phi),
+      [tilt, tiltd] = ch('pelvisTilt', phi),
+      [lst, lstd] = ch('pelvisList', phi);
+    const Pl: Vec3 = [0, fwd * HT, S('hipHeight') + vert * HT],
+      Pld: Vec3 = [0, fwdd * HT, vertd * HT];
+    const Pu: Vec3 = [lat * HT, Pl[1], Pl[2]],
+      Pud: Vec3 = [latd * HT, Pld[1], Pld[2]];
+    const Rp = rotZXY(rot, tilt, lst);
+    const wp = omegaFromEulerRates(rot, tilt, rotd, tiltd, lstd);
+    const rigid = (P: Vec3, Pd: Vec3, off: Vec3): PV => {
+      const o = matVec(Rp, off);
+      return [add3(P, o), add3(Pd, crs(wp, o))];
     };
-    const [vert, vertD] = tr3('pelvisVert'),
-      [lat, latD] = tr3('pelvisLat'),
-      [fwd, fwdD] = tr3('pelvisFwd');
-    const [rot, rotD] = ang('pelvisRot', phi),
-      [tilt, tiltD] = ang('pelvisTilt', phi),
-      [list, listD] = ang('pelvisList', phi);
-    const [Rp, Rpd] = rotAndRate(rot, tilt, list, rotD, tiltD, listD);
-    const hipC: Vec3 = [0, fwd, S('hipHeight') + vert],
-      hipCD: Vec3 = [0, fwdD, vertD];
-    const upper: Vec3 = [lat, fwd, vert],
-      upperD: Vec3 = [latD, fwdD, vertD];
     const legs: Skeleton['legs'] = [],
       arms: Skeleton['arms'] = [];
-    for (const [sg, lp, ap] of [
+    for (const [sx, phl, pha] of [
       [1, phi, phi + 0.5],
       [-1, phi + 0.5, phi],
     ] as [number, number, number][]) {
-      const off: Vec3 = [(sg * S('hipWidth')) / 2, 0, 0];
-      const hip = add3(hipC, matVec(Rp, off)),
-        hipD = add3(hipCD, matVec(Rpd, off));
-      const [th, thd] = ang('hipFlex', lp),
-        [tk, tkd] = ang('kneeFlex', lp),
-        [ta, tad] = ang('ankleFlex', lp);
-      const [d1, d1d] = sag(th, thd),
-        [d2, d2d] = sag(th - tk, thd - tkd);
-      const knee = axpy(hip, S('thigh'), d1),
-        kneeD = axpy(hipD, S('thigh'), d1d);
-      const ankle = axpy(knee, S('shank'), d2),
-        ankleD = axpy(kneeD, S('shank'), d2d);
-      legs.push({ hip, hipD, knee, kneeD, ankle, ankleD, gamma: th - tk + ta, dgamma: thd - tkd + tad });
-      const so: Vec3 = [(sg * S('shoulderWidth')) / 2, 0, S('shoulderHeight')];
-      const sh = add3(upper, matVec(Rp, so)),
-        shD = add3(upperD, matVec(Rpd, so));
-      const [ts, tsd] = ang('shoulderFlex', ap),
-        [te, ted] = ang('elbowFlex', ap);
-      const [u1, u1d] = sag(ts, tsd),
-        [u2, u2d] = sag(ts + te, tsd + ted);
-      const el = axpy(sh, S('upperArm'), u1),
-        elD = axpy(shD, S('upperArm'), u1d);
-      const hand = axpy(el, S('forearmHand'), u2),
-        handD = axpy(elD, S('forearmHand'), u2d);
-      arms.push({ sh, shD, el, elD, hand, handD });
+      const hip = rigid(Pl, Pld, [(sx * S('hipWidth')) / 2, 0, 0]);
+      const [th, thd] = ch('hipFlex', phl),
+        [tk, tkd] = ch('kneeFlex', phl),
+        [ta, tad] = ch('ankleFlex', phl);
+      const lt = S('thigh'),
+        ls = S('shank');
+      const [d1, d1d] = sag(th, thd);
+      const knee: PV = [axpy(hip[0], lt, d1), axpy(hip[1], lt, d1d)];
+      const as = th - tk,
+        asd = thd - tkd;
+      const [d2, d2d] = sag(as, asd);
+      const ankle: PV = [axpy(knee[0], ls, d2), axpy(knee[1], ls, d2d)];
+      legs.push({ hip, knee, ankle, thigh: [th, thd], shankA: [as, asd], foot: [as + ta, asd + tad] });
+      const shoulder = rigid(Pu, Pud, [(sx * S('shoulderWidth')) / 2, 0, S('shoulderHeight') - S('hipHeight')]);
+      const [ts, tsd] = ch('shoulderFlex', pha),
+        [te, ted] = ch('elbowFlex', pha);
+      const lu = S('upperArm');
+      const [u1, u1d] = sag(ts, tsd);
+      arms.push({ shoulder, elbow: [axpy(shoulder[0], lu, u1), axpy(shoulder[1], lu, u1d)], upper: [ts, tsd], fore: [ts + te, tsd + ted] });
     }
-    return { rv, pelvis: hipC, pelvisD: hipCD, upper, upperD, legs, arms };
+    return { rv, Rp, wp, Pu, Pud, legs, arms };
   }
 
-  /** Foot frame Rx(γ) (+γ = toe up) applied to a sagittal offset, and its time derivative. */
-  static footPoint(ankle: Vec3, ankleD: Vec3, gamma: number, dgamma: number, off: Vec3): [Vec3, Vec3] {
-    const c = Math.cos(gamma),
-      s = Math.sin(gamma);
-    const o: Vec3 = [off[0], c * off[1] - s * off[2], s * off[1] + c * off[2]];
-    const od: Vec3 = [0, (-s * off[1] - c * off[2]) * dgamma, (c * off[1] - s * off[2]) * dgamma];
-    return [add3(ankle, o), add3(ankleD, od)];
+  /** Body-frame (pos, vel) of a foot-fixed point (offset given for H = 1.8 m). */
+  footPoint(leg: Skeleton['legs'][number], offH18: Vec3): PV {
+    const [gm, gmd] = leg.foot;
+    const ro = fromLocal(rxAxes(gm), mul3(offH18, this.H / 1.8));
+    return [add3(leg.ankle[0], ro), add3(leg.ankle[1], crs([gmd, 0, 0], ro))];
   }
 
-  emit(t: number, tr: TrajState, _a: AttitudeState, out: Part[]): void {
+  emit(t: number, _tr: TrajState, _a: AttitudeState, out: Part[]): void {
     const p = this.p,
-      H = p.height,
-      k = H / 1.8,
+      H = this.H,
+      s = H / 1.8,
       m = p.material,
       g = this.gait;
-    const sk = this.skeleton(t, tr);
-    const ell = (c: Vec3, cd: Vec3, ax: Axes, sa: Vec3, host: number | null = null) =>
-      out.push({ prim: { kind: 'ellipsoid', c, axes: ax, a1: sa[0] * k, a2: sa[1] * k, a3: sa[2] * k, material: m, host }, bdot: cd });
-    const seg = (a: Vec3, ad: Vec3, b: Vec3, bd: Vec3, r: number) => {
-      const d = sub3(b, a),
-        L = Math.hypot(...d);
-      out.push({
-        prim: { kind: 'ellipsoid', c: axpy(a, 0.5, d), axes: axesFromE3(mul3(d, 1 / L), [1, 0, 0]), a1: r * k, a2: r * k, a3: 0.5 * L, material: m },
-        bdot: mul3(add3(ad, bd), 0.5),
-      });
-    };
-    const I: Axes = [
-      [1, 0, 0],
-      [0, 1, 0],
-      [0, 0, 1],
+    const sk = this.skeleton(t);
+    const Rp = sk.Rp;
+    const RpAxes: Axes = [
+      [Rp[0], Rp[3], Rp[6]],
+      [Rp[1], Rp[4], Rp[7]],
+      [Rp[2], Rp[5], Rp[8]],
     ];
-    ell(add3(sk.upper, [0, 0, g.seg('headCentre') * H]), sk.upperD, I, p.headSemiAxes);
-    ell(add3(sk.upper, this.centre), sk.upperD, I, p.torsoSemiAxes, 0);
+    const ell = (c: Vec3, v: Vec3, axes: Axes, a1: number, a2: number, a3: number, host?: number) =>
+      out.push({ prim: { kind: 'ellipsoid', c, axes, a1, a2, a3, material: m, ...(host !== undefined ? { host } : {}) }, bdot: v });
+    for (const [off, semi, host] of [
+      [0.144, p.torsoSemiAxes, 0],
+      [g.seg('headCentre') - g.seg('hipHeight'), p.headSemiAxes, undefined],
+    ] as [number, Vec3, number | undefined][]) {
+      const o = matVec(Rp, [0, 0, off * H]);
+      ell(add3(sk.Pu, o), add3(sk.Pud, crs(sk.wp, o)), RpAxes, semi[0] * s, semi[1] * s, semi[2] * s, host);
+    }
+    const limb = (start: PV, ang: [number, number], L: number, r: number) => {
+      const [dd, ddd] = sag(ang[0], ang[1]);
+      ell(axpy(start[0], 0.5 * L, dd), axpy(start[1], 0.5 * L, ddd), rxAxes(ang[0]), r * s, r * s, L / 2);
+    };
     for (const a of sk.arms) {
-      seg(a.sh, a.shD, a.el, a.elD, p.upperArmRadius);
-      seg(a.el, a.elD, a.hand, a.handD, p.forearmRadius);
+      limb(a.shoulder, a.upper, g.seg('upperArm') * H, p.upperArmRadius);
+      limb(a.elbow, a.fore, g.seg('forearmHand') * H, p.forearmRadius);
     }
     for (const l of sk.legs) {
-      seg(l.hip, l.hipD, l.knee, l.kneeD, p.thighRadius);
-      seg(l.knee, l.kneeD, l.ankle, l.ankleD, p.shankRadius);
-      const [fc, fd] = PedestrianModel.footPoint(l.ankle, l.ankleD, l.gamma, l.dgamma, mul3(p.footOffset, k));
-      const c = Math.cos(l.gamma),
-        s = Math.sin(l.gamma);
-      ell(fc, fd, [[1, 0, 0], [0, c, s], [0, -s, c]], p.footSemiAxes);
+      limb(l.hip, l.thigh, g.seg('thigh') * H, p.thighRadius);
+      limb(l.knee, l.shankA, g.seg('shank') * H, p.shankRadius);
+      const [c, v] = this.footPoint(l, p.footOffset);
+      const fs = p.footSemiAxes;
+      ell(c, v, rxAxes(l.foot[0]), fs[0] * s, fs[1] * s, fs[2] * s);
     }
   }
 
-  extraPoints(t: number, tr: TrajState): { b: Vec3; bdot: Vec3 }[] {
-    const sk = this.skeleton(t, tr);
-    const k = this.p.height / 1.8;
-    const feet = sk.legs.flatMap((l) =>
-      [this.p.heelOffset, this.p.ballOffset].map((o) => {
-        const [b, bdot] = PedestrianModel.footPoint(l.ankle, l.ankleD, l.gamma, l.dgamma, mul3(o, k));
-        return { b, bdot };
-      }),
-    );
-    return [...feet, ...sk.arms.map((a) => ({ b: a.hand, bdot: a.handD }))];
+  extraPoints(t: number): { b: Vec3; bdot: Vec3 }[] {
+    const sk = this.skeleton(t);
+    const feet = sk.legs.flatMap((l) => [this.p.heelOffset, this.p.ballOffset].map((o) => this.footPoint(l, o)));
+    const hands = sk.arms.map((a) => {
+      const [d, dd] = sag(a.fore[0], a.fore[1]);
+      const L = this.gait.seg('forearmHand') * this.H;
+      return [axpy(a.elbow[0], L, d), axpy(a.elbow[1], L, dd)] as PV;
+    });
+    return [...feet, ...hands].map(([b, bdot]) => ({ b, bdot }));
   }
 
-  microPeriod(tr: TrajState): number {
-    return this.phase(0, tr).Tc;
+  microPeriod(_tr: TrajState): number {
+    const { rate } = this.gaitState(0);
+    return rate > 0 ? 1 / rate : Infinity;
   }
 }

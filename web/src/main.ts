@@ -1,6 +1,7 @@
 import './style.css';
-import { PRESETS, checkWarnings, cloneConfig, defaultSettings, derive, ulaLayout, type CfarType, type PresetId, type RadarConfig, type SimSettings, type WindowType } from './config/radar';
-import { TARGET_TYPES, defaultTarget, maxMicroRadialSpeed, targetKinematics, type Target, type TargetType } from './sim/targets';
+import { PRESETS, PRESET_IDS, resolvePresetId, checkWarnings, cloneConfig, defaultSettings, derive, ulaLayout, type CfarType, type PresetId, type RadarConfig, type SimSettings, type WindowType } from './config/radar';
+import { TARGET_TYPES, defaultTarget, type Target, type TargetType } from './sim/targets';
+import { STFT_PRESETS, STFT_ZOOM } from './dsp/spectrogram';
 import { defaultScene } from './sim/scenes';
 import { transferList, type FromWorker, type ToWorker } from './engine/protocol';
 import type { OutBuffers } from './engine/engine';
@@ -24,7 +25,7 @@ interface State {
 }
 
 const url = new URLSearchParams(location.search);
-const startPreset = (url.get('preset') as PresetId) in PRESETS ? (url.get('preset') as PresetId) : 'automotive';
+const startPreset: PresetId = resolvePresetId(url.get('preset')) ?? 'automotive_77ghz';
 
 function presetState(id: PresetId, keep?: Partial<State>): State {
   const p = PRESETS[id];
@@ -153,13 +154,12 @@ const api: AppApi = {
   simFps: () => simTimes.length,
   warnings: () => {
     const d = derive(st.cfg);
+    // S7-F2: truth from the engine (3-D LOS through the mount; micro extent includes blade/wing tips and feet)
+    const truth = api.frame()?.meta.truth ?? [];
     return checkWarnings(
       st.cfg,
       d,
-      st.targets.map((tg) => {
-        const k = targetKinematics(tg);
-        return { name: `${t(tg.type)} #${tg.id}`, range: k.range, vr: k.vr, azDeg: k.azDeg, maxMicroSpeed: maxMicroRadialSpeed(tg) };
-      }),
+      truth.map((tr) => ({ name: `${t(tr.type)} #${tr.id}`, range: tr.range, vr: tr.vr, azDeg: tr.azDeg, maxMicroSpeed: tr.maxMicro })),
     );
   },
 };
@@ -214,7 +214,7 @@ const cutPanel = panels.find((p) => p.id === 'cut') as CutPanel;
 // header
 const presetSel = $<HTMLSelectElement>('preset');
 function fillPresets(): void {
-  presetSel.innerHTML = (Object.keys(PRESETS) as PresetId[]).map((id) => `<option value="${id}">${PRESETS[id].name[getLang()]}</option>`).join('');
+  presetSel.innerHTML = PRESET_IDS.map((id) => `<option value="${id}">${PRESETS[id].name[getLang()]}</option>`).join('');
   presetSel.value = st.preset;
 }
 presetSel.onchange = () => {
@@ -296,8 +296,10 @@ function targetFields(tg: Target): [string, string, number, number][] {
     ['z', 'z [m]', tg.z, 0.5],
     ['vx', 'vx [m/s]', tg.vx, 0.5],
     ['vy', 'vy [m/s]', tg.vy, 0.5],
-    ['rcs', t('rcs'), 10 * Math.log10(tg.rcs), 1],
   ];
+  // Rev 2: only point targets have a free RCS; composite targets get it from geometry + materials (± scale)
+  if (tg.type === 'point') f.push(['rcs', t('rcs'), 10 * Math.log10(tg.rcs), 1]);
+  else f.push(['rcsScaleDb', t('rcsScale'), tg.rcsScaleDb ?? 0, 1]);
   if (tg.type === 'drone') {
     f.push(['rpm', t('rpm'), tg.rpm ?? 6000, 100], ['bladeLength', t('blade'), tg.bladeLength ?? 0.12, 0.01]);
   }
@@ -533,6 +535,27 @@ function buildEditors(): void {
     { kind: 'sel', label: t('rwinL'), opts: wins, get: () => s.rangeWindow, set: (v) => (s.rangeWindow = v as WindowType) },
     { kind: 'sel', label: t('dwinL'), opts: wins, get: () => s.dopplerWindow, set: (v) => (s.dopplerWindow = v as WindowType) },
     { kind: 'sel', label: t('awinL'), opts: wins, get: () => s.raWindow, set: (v) => (s.raWindow = v as WindowType) },
+    { kind: 'h', label: t('stftH') },
+    {
+      kind: 'sel',
+      label: t('stftPreset'),
+      opts: [['custom', t('stftCustom')] as [string, string]].concat(STFT_PRESETS.map((p) => [p.id, `${t('stft_' + p.id)} (${p.winMs} ms)`] as [string, string])),
+      get: () => STFT_PRESETS.find((p) => p.winMs === s.stft.winMs && (STFT_ZOOM[p.id] ?? 1) === (s.stft.zoom ?? 1))?.id ?? 'custom',
+      set: (v) => {
+        const p = STFT_PRESETS.find((q) => q.id === v);
+        if (p) s.stft = { ...s.stft, winMs: p.winMs, zoom: STFT_ZOOM[p.id] ?? 1, historySec: p.winMs >= 100 ? 8 : p.winMs >= 20 ? 4 : 2 };
+      },
+    },
+    { kind: 'num', label: t('stftWin'), get: () => s.stft.winMs, set: (v) => (s.stft = { ...s.stft, winMs: v }), step: 0.5, min: 0.05, max: 1000 },
+    { kind: 'sel', label: t('stftZoom'), opts: ['1', '2', '4', '8', '16', '32'].map((v) => [v, `×${v}`]), get: () => String(s.stft.zoom ?? 1), set: (v) => (s.stft = { ...s.stft, zoom: +v }) },
+    { kind: 'num', label: t('stftHist'), get: () => s.stft.historySec, set: (v) => (s.stft = { ...s.stft, historySec: v }), step: 0.5, min: 0.05, max: 60 },
+    { kind: 'num', label: t('stftGate'), get: () => s.stft.gate, set: (v) => (s.stft = { ...s.stft, gate: Math.round(v) }), step: 1, min: 0, max: 8 },
+    {
+      kind: 'chk',
+      label: t('contChirp'),
+      get: () => Math.abs(st.cfg.framePeriod - st.cfg.nChirps * st.cfg.txPos.length * st.cfg.chirpPeriod) < 1e-12,
+      set: (v) => (st.cfg.framePeriod = v ? st.cfg.nChirps * st.cfg.txPos.length * st.cfg.chirpPeriod : Math.max(0.05, st.cfg.framePeriod)),
+    },
     { kind: 'h', label: 'CFAR' },
     {
       kind: 'sel',

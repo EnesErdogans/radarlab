@@ -5,7 +5,7 @@ import { Synthesizer, type PointScatterer } from '../src/sim/synth';
 import { Detector } from '../src/dsp/detect';
 import { makeWindow } from '../src/dsp/window';
 
-const auto = PRESETS.automotive.cfg;
+const auto = PRESETS.web_automotive_short.cfg;
 const dA = derive(auto);
 
 function settings(o: Partial<SimSettings> = {}): SimSettings {
@@ -112,7 +112,7 @@ describe('range / Doppler bins at analytic positions', () => {
     expect(Math.abs(best.velocity + 4.21)).toBeLessThan(dA.dv * 0.25);
   });
   it('drone preset: target at 200 m', () => {
-    const cfg = PRESETS.drone.cfg;
+    const cfg = PRESETS.web_drone_1tx.cfg;
     const dd = derive(cfg);
     const e = engineFor(cfg, [pt(200 * dd.rangeRes, 0, -3 * dd.dv)], { snrRefDb: 20, refRange: 100 });
     e.synthesizeAndTransform(true);

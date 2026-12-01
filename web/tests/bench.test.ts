@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { PRESETS, defaultSettings, derive, type PresetId } from '../src/config/radar';
+import { PRESETS, defaultSettings, derive, type PresetAlias } from '../src/config/radar';
 import { Engine, allocOut, SPEC_COLS, STAGES } from '../src/engine/engine';
 import { defaultScene } from '../src/sim/scenes';
 
 // Not a strict perf gate (CI machines vary) — logs per-stage timings and checks the chain runs end-to-end.
 describe('engine benchmark', () => {
-  for (const id of ['automotive', 'drone', 'micro'] as PresetId[]) {
+  for (const id of ['automotive', 'drone', 'micro'] as PresetAlias[]) {
     it(`runs ${id} preset`, () => {
       const p = PRESETS[id];
       const s = { ...defaultSettings(), ...p.settings };

@@ -3,6 +3,7 @@
 
 import { defaultImpairments, type ImpairmentSettings } from '../sim/impairments';
 import { defaultStft, type StftSettings } from '../dsp/spectrogram';
+import presetsJson from '../../../shared/presets.json';
 export const C0 = 299792458;
 
 export type IqMode = 'complex' | 'real';
@@ -182,99 +183,155 @@ export interface SimSettings {
   emitScene3d: boolean;
 }
 
+/** Shared processing defaults (shared/presets.json › processingDefaults; 3d.md §6.3: MTI off, rect angle window, snrRef 20). */
+interface SharedProcessing {
+  mti?: boolean;
+  rangeWindow?: WindowType;
+  dopplerWindow?: WindowType;
+  angleWindow?: WindowType;
+  snrRefDb?: number;
+  refRange?: number;
+  amplitudeMode?: AmplitudeMode;
+  cfar?: CfarParams;
+}
+interface SharedPreset {
+  name: string;
+  description: string;
+  config: Record<string, any>;
+  mount?: { position: number[]; yawDeg?: number; pitchDeg?: number; rollDeg?: number };
+  processing?: SharedProcessing;
+}
+interface SharedPresetsFile {
+  processingDefaults: SharedProcessing;
+  presets: SharedPreset[];
+}
+
+const SHARED_PRESETS = presetsJson as unknown as SharedPresetsFile;
+
+/** Map shared processing fields onto SimSettings fields. */
+export function processingToSettings(p: SharedProcessing): Partial<SimSettings> {
+  const o: Partial<SimSettings> = {};
+  if (p.mti !== undefined) o.mti = p.mti;
+  if (p.rangeWindow) o.rangeWindow = p.rangeWindow;
+  if (p.dopplerWindow) o.dopplerWindow = p.dopplerWindow;
+  if (p.angleWindow) o.raWindow = p.angleWindow;
+  if (p.snrRefDb !== undefined) o.snrRefDb = p.snrRefDb;
+  if (p.refRange !== undefined) o.refRange = p.refRange;
+  if (p.amplitudeMode) o.amplitudeMode = p.amplitudeMode;
+  if (p.cfar) o.cfar = { ...p.cfar };
+  return o;
+}
+
 export function defaultSettings(): SimSettings {
   return {
     amplitudeMode: 'snr',
-    snrRefDb: 10,
+    snrRefDb: 20,
     refRange: 10,
     physical: { ptDbm: 12, gtDbi: 10, grDbi: 10, nfDb: 12, lossDb: 3, t0: 290 },
     noise: true,
     seed: 1,
     exactNoise: false,
-    mti: true,
+    mti: false,
     clutter: false,
     nClutter: 24,
     rangeWindow: 'hann',
     dopplerWindow: 'hann',
     cfar: { type: 'CA', pfa: 1e-5, guardR: 2, guardD: 2, trainR: 8, trainD: 4, osRank: 0.75 },
     cfarExact: false,
-    raWindow: 'hann',
+    raWindow: 'rect',
     angleFft: 64,
     maxDetections: 256,
     imp: defaultImpairments(),
     stft: defaultStft(),
     sceneOcclusion: false,
     emitScene3d: true,
+    ...processingToSettings(SHARED_PRESETS.processingDefaults),
   };
 }
 
-export type PresetId = 'automotive' | 'drone' | 'micro';
+/** Preset names = shared/presets.json names (single source of truth, S7-F3). */
+export type PresetId = 'automotive_77ghz' | 'awr1843_like' | 'drone_24ghz' | 'micro_doppler_24ghz' | 'web_automotive_short' | 'web_drone_1tx' | 'web_micro_doppler_duty';
+/** Short aliases kept for URLs (?preset=micro) and old code; the Python values win for these names. */
+export const PRESET_ALIASES = { automotive: 'automotive_77ghz', drone: 'drone_24ghz', micro: 'micro_doppler_24ghz' } as const;
+export type PresetAlias = keyof typeof PRESET_ALIASES;
+
+export function resolvePresetId(id: string | null | undefined): PresetId | null {
+  if (!id) return null;
+  if (id in PRESET_ALIASES) return PRESET_ALIASES[id as PresetAlias];
+  return SHARED_PRESETS.presets.some((p) => p.name === id) ? (id as PresetId) : null;
+}
+
+/** Scene family of a preset (default target scene). */
+export type SceneFamily = 'automotive' | 'drone' | 'micro';
+export const PRESET_FAMILY: Record<PresetId, SceneFamily> = {
+  automotive_77ghz: 'automotive',
+  awr1843_like: 'automotive',
+  web_automotive_short: 'automotive',
+  drone_24ghz: 'drone',
+  web_drone_1tx: 'drone',
+  micro_doppler_24ghz: 'micro',
+  web_micro_doppler_duty: 'micro',
+};
 
 export interface Preset {
   id: PresetId;
   name: { en: string; tr: string };
+  description: string;
   cfg: RadarConfig;
   settings: Partial<SimSettings>;
+  /** The shared JSON entry the preset was built from. */
+  shared: SharedPreset;
 }
 
-const MHZ_US = 1e12; // 1 MHz/µs in Hz/s
-
-export const PRESETS: Record<PresetId, Preset> = {
-  automotive: {
-    id: 'automotive',
-    name: { en: 'Automotive 77 GHz (2TX×4RX)', tr: 'Otomotiv 77 GHz (2TX×4RX)' },
-    cfg: {
-      fc: 77e9,
-      slope: 30 * MHZ_US,
-      fs: 10e6,
-      nSamples: 256,
-      adcStartTime: 0,
-      chirpPeriod: 40e-6,
-      nChirps: 128,
-      ...ulaLayout(2, 4),
-      framePeriod: 0.05,
-      iqMode: 'complex',
-      rampTime: 30e-6,
-    },
-    settings: { snrRefDb: 10, refRange: 10 },
-  },
-  drone: {
-    id: 'drone',
-    name: { en: 'Drone surveillance 24 GHz (1TX×4RX)', tr: 'Drone gözetleme 24 GHz (1TX×4RX)' },
-    cfg: {
-      fc: 24e9,
-      slope: 150e6 / (512 / 5.12e6), // B_eff = 150 MHz over the 100 µs ADC window
-      fs: 5.12e6,
-      nSamples: 512,
-      adcStartTime: 0,
-      chirpPeriod: 110e-6,
-      nChirps: 256,
-      ...ulaLayout(1, 4),
-      framePeriod: 0.1,
-      iqMode: 'complex',
-      rampTime: 105e-6,
-    },
-    settings: { snrRefDb: 0, refRange: 100 },
-  },
-  micro: {
-    id: 'micro',
-    name: { en: 'Micro-Doppler 24 GHz fast-chirp', tr: 'Mikro-Doppler 24 GHz hızlı chirp' },
-    cfg: {
-      fc: 24e9,
-      slope: 250e6 / 16e-6, // 250 MHz over a 16 µs ramp
-      fs: 8e6,
-      nSamples: 128,
-      adcStartTime: 0,
-      chirpPeriod: 20e-6,
-      nChirps: 256,
-      ...ulaLayout(1, 4),
-      framePeriod: 0.05,
-      iqMode: 'complex',
-      rampTime: 16e-6,
-    },
-    settings: { snrRefDb: 5, refRange: 10, cfar: { type: 'CA', pfa: 1e-5, guardR: 2, guardD: 3, trainR: 6, trainD: 6, osRank: 0.75 } },
-  },
+const PRESET_NAMES: Record<PresetId, { en: string; tr: string }> = {
+  automotive_77ghz: { en: 'Automotive 77 GHz (2TX×4RX)', tr: 'Otomotiv 77 GHz (2TX×4RX)' },
+  awr1843_like: { en: 'AWR1843-like 77 GHz (3TX×4RX, elevation)', tr: 'AWR1843 benzeri 77 GHz (3TX×4RX, yükseklik)' },
+  drone_24ghz: { en: 'Drone surveillance 24 GHz (2TX×4RX)', tr: 'Drone gözetleme 24 GHz (2TX×4RX)' },
+  micro_doppler_24ghz: { en: 'Micro-Doppler 24 GHz (continuous chirps)', tr: 'Mikro-Doppler 24 GHz (sürekli chirp)' },
+  web_automotive_short: { en: 'Automotive 77 GHz short range (old web)', tr: 'Otomotiv 77 GHz kısa menzil (eski web)' },
+  web_drone_1tx: { en: 'Drone 24 GHz 1TX×4RX (old web)', tr: 'Drone 24 GHz 1TX×4RX (eski web)' },
+  web_micro_doppler_duty: { en: 'Micro-Doppler 24 GHz, 10 % duty (gaps)', tr: 'Mikro-Doppler 24 GHz, %10 doluluk (boşluklu)' },
 };
+
+/** shared preset config (camelCase RadarConfig fields + physical budget) → TS RadarConfig + settings. */
+export function presetFromShared(p: SharedPreset, defaults: SharedProcessing): Preset {
+  const c = p.config;
+  const cfg: RadarConfig = {
+    fc: c.fc,
+    slope: c.slope,
+    fs: c.fs,
+    nSamples: c.nSamples,
+    adcStartTime: c.adcStartTime ?? 0,
+    chirpPeriod: c.chirpPeriod,
+    nChirps: c.nChirps,
+    txPos: c.txPos.slice(),
+    rxPos: c.rxPos.slice(),
+    framePeriod: c.framePeriod,
+    iqMode: c.iqMode ?? 'complex',
+    rampTime: c.chirpPeriod - (c.idleTime ?? 0),
+  };
+  if (c.txPosZ) cfg.txPosZ = c.txPosZ.slice();
+  if (c.rxPosZ) cfg.rxPosZ = c.rxPosZ.slice();
+  if (c.polarization) cfg.polarization = c.polarization;
+  if (p.mount) cfg.mount = { position: p.mount.position.slice(), yawDeg: p.mount.yawDeg ?? 0, pitchDeg: p.mount.pitchDeg ?? 0, rollDeg: p.mount.rollDeg ?? 0 };
+  const settings: Partial<SimSettings> = processingToSettings({ ...defaults, ...(p.processing ?? {}) });
+  settings.physical = {
+    ptDbm: c.txPowerDbm ?? 12,
+    gtDbi: c.txGainDbi ?? 10,
+    grDbi: c.rxGainDbi ?? 10,
+    nfDb: c.noiseFigureDb ?? 12,
+    lossDb: c.systemLossDb ?? 3,
+    t0: 290,
+  };
+  const id = p.name as PresetId;
+  return { id, name: PRESET_NAMES[id] ?? { en: p.name, tr: p.name }, description: p.description, cfg, settings, shared: p };
+}
+
+export const PRESETS = Object.fromEntries(SHARED_PRESETS.presets.map((p) => [p.name, presetFromShared(p, SHARED_PRESETS.processingDefaults)])) as Record<PresetId, Preset> &
+  Record<PresetAlias, Preset>;
+for (const [a, id] of Object.entries(PRESET_ALIASES)) Object.defineProperty(PRESETS, a, { value: PRESETS[id], enumerable: false });
+/** Preset ids in file order (UI list). */
+export const PRESET_IDS = Object.keys(PRESETS) as PresetId[];
 
 export function cloneConfig(c: RadarConfig): RadarConfig {
   return JSON.parse(JSON.stringify(c));

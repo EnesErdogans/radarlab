@@ -34,6 +34,7 @@ export interface Target {
   seed?: number; // RNG seed of the micro-motion phases (default: id)
   rcsScaleDb?: number; // composite classes: RCS from geometry/materials, scaled by this (dB)
   bladeMaterial?: string; // drone blade material (abs_2mm | cfrp | …)
+  loopSec?: number; // restart from the initial state after this many seconds (keeps demo scenes in view)
 }
 
 // px,py,pz, vx,vy,vz, rcs, phase0, segx,segy,segz

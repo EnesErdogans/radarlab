@@ -87,7 +87,7 @@ describe('windows', () => {
 
 describe('derived parameters', () => {
   it('automotive preset', () => {
-    const d = derive(PRESETS.automotive.cfg);
+    const d = derive(PRESETS.web_automotive_short.cfg);
     expect(d.nVirt).toBe(8);
     expect(d.rangeRes).toBeCloseTo(0.1952, 3);
     expect(d.rMax).toBeCloseTo(49.965, 2);
@@ -98,19 +98,19 @@ describe('derived parameters', () => {
     expect(d.te).toBeCloseTo(80e-6, 12);
   });
   it('drone preset', () => {
-    const d = derive(PRESETS.drone.cfg);
+    const d = derive(PRESETS.web_drone_1tx.cfg);
     expect(d.bEff).toBeCloseTo(150e6, 0);
     expect(d.rangeRes).toBeCloseTo(0.9993, 3);
     expect(d.rMax).toBeCloseTo(511.6, 0);
     expect(d.nVirt).toBe(4);
   });
   it('micro-Doppler preset', () => {
-    const d = derive(PRESETS.micro.cfg);
+    const d = derive(PRESETS.web_micro_doppler_duty.cfg);
     expect(d.vMax).toBeCloseTo(156.1, 0);
     expect(d.adcTime).toBeCloseTo(16e-6, 12);
   });
   it('real IF halves Rmax and the range-bin count', () => {
-    const c = { ...PRESETS.automotive.cfg, iqMode: 'real' as const };
+    const c = { ...PRESETS.web_automotive_short.cfg, iqMode: 'real' as const };
     const d = derive(c);
     expect(d.rMax).toBeCloseTo(24.98, 1);
     expect(d.nRangeBins).toBe(128);

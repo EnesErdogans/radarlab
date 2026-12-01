@@ -131,7 +131,7 @@ describe('3-D targets (§2.8)', () => {
     for (const rv of [0.5, 1.5]) {
       const V = rv * 0.53 * H;
       const ped = make(V).model as PedestrianModel;
-      expect(ped.phase(0, make(V).body(0).tr).Tc).toBeCloseTo(1.346 / Math.sqrt(rv), 12);
+      expect(1 / ped.gaitState(0).rate).toBeCloseTo(1.346 / Math.sqrt(rv), 12);
     }
     const V = 1.5 * 0.53 * H;
     const tg = make(V);
@@ -159,9 +159,9 @@ describe('3-D targets (§2.8)', () => {
       let a = Infinity,
         b = -Infinity;
       for (let i = 0; i < 200; i++) {
-        const sk = (t2.model as PedestrianModel).skeleton((i / 200) * Tc2, t2.body(0).tr);
-        a = Math.min(a, sk.arms[0].hand[1]);
-        b = Math.max(b, sk.arms[0].hand[1]);
+        const hand = (t2.model as PedestrianModel).extraPoints((i / 200) * Tc2)[4].b; // right hand
+        a = Math.min(a, hand[1]);
+        b = Math.max(b, hand[1]);
       }
       return b - a;
     };
@@ -216,7 +216,7 @@ describe('3-D targets (§2.8)', () => {
     expect(amp('sideRight')).toBeGreaterThan(0);
   });
 
-  it('class RCS means (S8 R7 ranges; azimuth mean, elevation 0): pedestrian, car, bird inside; drone reported', () => {
+  it('class RCS means (S8 R7 ranges; azimuth mean, elevation 0): drone 25 GHz, pedestrian, car, bird at 77 GHz', () => {
     const mean = (cls: TargetSpec['class'], fc: number, z: number) => {
       const vals: number[] = [];
       for (let az = 0; az < 360; az += 1) {
@@ -248,6 +248,6 @@ describe('3-D targets (§2.8)', () => {
     expect(Math.abs(car - 10)).toBeLessThanOrEqual(3);
     expect(bird).toBeGreaterThanOrEqual(-30);
     expect(bird).toBeLessThanOrEqual(-20);
-    expect(drone).toBeLessThan(0); // S8 target −12.4 ± 3 dBsm: see web/STATUS.md (geometry owned by shared/targets.json)
+    expect(Math.abs(drone + 12.4)).toBeLessThanOrEqual(3);
   });
 });

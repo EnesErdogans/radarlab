@@ -13,6 +13,8 @@ export interface TrajState {
 export interface Trajectory {
   readonly type: string;
   state(t: number): TrajState;
+  /** Piecewise-constant horizontal speed segments [t_start, t_end, V_h] (null if not piecewise constant). */
+  speedProfile(): [number, number, number][] | null;
 }
 
 export type TrajectorySpec =
@@ -22,19 +24,6 @@ export type TrajectorySpec =
   | { type: 'waypoints'; points: number[][]; speeds: number[]; turnRadius?: number };
 
 const v3 = (a: number[] | undefined): Vec3 => (a ? [a[0] ?? 0, a[1] ?? 0, a[2] ?? 0] : [0, 0, 0]);
-
-/** ∫_0^t |c + k·τ| dτ (signed in t). */
-function absLinearIntegral(c: number, k: number, t: number): number {
-  const F = (x: number): number => {
-    // antiderivative of |c + kx| from 0 to x
-    if (k === 0) return Math.abs(c) * x;
-    const x0 = -c / k; // zero crossing
-    const G = (y: number) => c * y + 0.5 * k * y * y; // ∫(c + kx)
-    if ((x0 > 0 && x0 < x) || (x0 < 0 && x0 > x)) return Math.abs(G(x0)) + Math.abs(G(x) - G(x0)) * Math.sign(x);
-    return Math.abs(G(x)) * Math.sign(x);
-  };
-  return F(t);
-}
 
 class CaTrajectory implements Trajectory {
   readonly type: string;
@@ -67,9 +56,14 @@ class CaTrajectory implements Trajectory {
     let s: number | null = null;
     if (this.dir) {
       const d = this.dir;
-      s = absLinearIntegral(v0[0] * d[0] + v0[1] * d[1] + v0[2] * d[2], a[0] * d[0] + a[1] * d[1] + a[2] * d[2], t);
+      // same convention as the Python reference: signed distance along the line (no reversal handling)
+      s = (v0[0] * d[0] + v0[1] * d[1] + v0[2] * d[2]) * t + 0.5 * (a[0] * d[0] + a[1] * d[1] + a[2] * d[2]) * t * t;
     }
     return { p, v, a: [a[0], a[1], a[2]], s };
+  }
+  speedProfile(): [number, number, number][] | null {
+    if (this.a[0] !== 0 || this.a[1] !== 0) return null;
+    return [[-Infinity, Infinity, Math.hypot(this.v0[0], this.v0[1])]];
   }
 }
 
@@ -101,6 +95,9 @@ class CtTrajectory implements Trajectory {
       a: [V * w * cp, -V * w * sp, 0],
       s: Math.sqrt(V * V + climb * climb) * t,
     };
+  }
+  speedProfile(): [number, number, number][] {
+    return [[-Infinity, Infinity, Math.abs(this.V)]];
   }
 }
 
@@ -188,6 +185,13 @@ class WaypointTrajectory implements Trajectory {
     this.sEnd = s;
     this.tSt.push(0);
     for (let i = 0; i < n - 1; i++) this.tSt.push(this.tSt[i] + (this.st[i + 1] - this.st[i]) / this.V[i]);
+  }
+  speedProfile(): [number, number, number][] {
+    const n = this.z.length;
+    const segs: [number, number, number][] = [[-Infinity, 0, 0]];
+    for (let i = 0; i < n - 1; i++) segs.push([this.tSt[i], this.tSt[i + 1], this.V[i]]);
+    segs.push([this.tSt[n - 1], Infinity, 0]);
+    return segs;
   }
   private horiz(s: number): { x: number; y: number; psi: number; arc: WpSeg | null } {
     const segs = this.segs;

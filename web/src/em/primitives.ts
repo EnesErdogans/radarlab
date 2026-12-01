@@ -85,16 +85,17 @@ export interface PrimitiveResponse {
   visible: boolean;
   /** Blade only: which term dominated. */
   term?: 'plate' | 'wire';
-  /** Sign (±1) of the PO sinc lobes of the blade terms (used only with PO_OPTIONS.signedLobes). */
+  /**
+   * Sign (±1) of the sinc product inside σ_PEC (G1 convention, same as Python `po_sign`): the PO amplitude is
+   * sgn·√σ·m. line sinc(k·seg·ŝ); plate sinc(k·a·s1)·sinc(k·b·s2); cylinder/wire sinc(k·L·s1); dihedral
+   * sinc(k·a·s1); blade: the chosen term; every other kind +1. Without it a blade return is |sinc| instead of the
+   * uniform-line integral, and the rotor spectrum spreads beyond the tip speed.
+   */
   sgn?: number;
 }
-/**
- * PO_OPTIONS.signedLobes (default false = 3d.md §2.6 literally, py/ts parity): §2.6 builds a = √σ·m, which drops the
- * sign of the sinc lobes, so a blade's return is |sinc| instead of the exact uniform-line integral sinc. That kink at
- * every null spreads the rotor spectrum beyond the tip speed (web/STATUS.md › Parity issues). With the option on,
- * blade amplitudes keep the lobe sign (the Martin & Mulgrew line integral).
- */
-export const PO_OPTIONS = { signedLobes: false };
+/** PO_OPTIONS.signedLobes = false reproduces the unsigned 3d.md §2.6 text (experiments only). */
+export const PO_OPTIONS = { signedLobes: true };
+const sgnOf = (x: number): number => (x < 0 ? -1 : 1);
 
 export interface Polarization {
   tx: Vec3;
@@ -156,7 +157,7 @@ export function evalPrimitive(p0: PrimitiveSpec, s: Vec3, fHz: number, et: Vec3,
     case 'line': {
       const sg = p.seg ?? Z3;
       const g = sinc(k * dot(sg, s));
-      return { sigma: need(p.rcs, p.kind, 'rcs') * g * g, m: ONE, q: Z3, visible: true };
+      return { sigma: need(p.rcs, p.kind, 'rcs') * g * g, m: ONE, q: Z3, visible: true, sgn: sgnOf(g) };
     }
     case 'sphere':
     case 'ellipsoid': {
@@ -180,7 +181,7 @@ export function evalPrimitive(p0: PrimitiveSpec, s: Vec3, fHz: number, et: Vec3,
       if (!visible) return { sigma: 0, m: ZERO, q: Z3, visible: false };
       const n: Vec3 = [0, 0, s3 > 0 ? 1 : -1];
       const theta = Math.acos(Math.min(1, Math.abs(s3)));
-      return { sigma: plateSigma(a, b, s, k, lambda), m: singleBounce(ctx(), s, n, theta, et, er), q: Z3, visible: true };
+      return { sigma: plateSigma(a, b, s, k, lambda), m: singleBounce(ctx(), s, n, theta, et, er), q: Z3, visible: true, sgn: sgnOf(sinc(k * a * s1) * sinc(k * b * s2)) };
     }
     case 'curvedPanel': {
       const a = need(p.a, p.kind, 'a'),
@@ -217,12 +218,12 @@ export function evalPrimitive(p0: PrimitiveSpec, s: Vec3, fHz: number, et: Vec3,
       const sigma = k * ra * L * L * Math.sqrt(1 - s1 * s1) * g * g;
       const nc = normalize([0, s2, s3]);
       const theta = Math.asin(Math.abs(s1));
-      return { sigma, m: singleBounce(ctx(), s, nc, theta, et, er), q: [0, ra * nc[1], ra * nc[2]], visible: true };
+      return { sigma, m: singleBounce(ctx(), s, nc, theta, et, er), q: [0, ra * nc[1], ra * nc[2]], visible: true, sgn: sgnOf(g) };
     }
     case 'wire': {
       const L = need(p.L, p.kind, 'L'),
         rw = need(p.rw, p.kind, 'rw');
-      return { sigma: wireSigma(L, rw, s1, k, lambda), m: wireFactor(ctx(), s, et, er), q: Z3, visible: true };
+      return { sigma: wireSigma(L, rw, s1, k, lambda), m: wireFactor(ctx(), s, et, er), q: Z3, visible: true, sgn: sgnOf(sinc(k * L * s1)) };
     }
     case 'blade': {
       const l = need(p.l, p.kind, 'l'),
@@ -237,8 +238,8 @@ export function evalPrimitive(p0: PrimitiveSpec, s: Vec3, fHz: number, et: Vec3,
         plate = { sigma: plateSigma(l, w, s, k, lambda), m: singleBounce(c, s, n, theta, et, er), q: Z3, visible: true, term: 'plate' };
       }
       const wire: PrimitiveResponse = { sigma: wireSigma(l, re, s1, k, lambda), m: wireFactor(c, s, et, er), q: Z3, visible: true, term: 'wire' };
-      plate.sgn = Math.sign(sinc(k * l * s[0]) * sinc(k * w * s[1])) || 1;
-      wire.sgn = Math.sign(sinc(k * l * s[0])) || 1;
+      if (plate.sigma > 0) plate.sgn = sgnOf(sinc(k * l * s1) * sinc(k * w * s2));
+      wire.sgn = sgnOf(sinc(k * l * s1));
       return Math.sqrt(plate.sigma) * abs(plate.m) >= Math.sqrt(wire.sigma) * abs(wire.m) ? plate : wire;
     }
     case 'dihedral': {
@@ -249,7 +250,7 @@ export function evalPrimitive(p0: PrimitiveSpec, s: Vec3, fHz: number, et: Vec3,
       const g = sinc(k * a * s1);
       const amp = 2 * a * b * Math.cos(Math.PI / 4 + Math.abs(gamma)) * Math.sqrt(1 - s1 * s1);
       const sigma = ((4 * Math.PI) / (lambda * lambda)) * amp * amp * g * g;
-      return { sigma, m: dihedralFactor(ctx(), s, gamma, et, er), q: Z3, visible: true };
+      return { sigma, m: dihedralFactor(ctx(), s, gamma, et, er), q: Z3, visible: true, sgn: sgnOf(g) };
     }
     case 'trihedral': {
       const a = need(p.a, p.kind, 'a');

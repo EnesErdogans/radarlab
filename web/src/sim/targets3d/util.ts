@@ -48,3 +48,26 @@ export function deepMerge<T>(a: T, b: unknown): T {
   for (const [k, v] of Object.entries(b as Record<string, unknown>)) o[k] = deepMerge(o[k], v);
   return o as T;
 }
+
+/** Python `segment_frame`: rows (ê1, ê2, ê3) with ê3 = d̂, ê1 = normalize(x̂ − (x̂·d̂)d̂) (ŷ if |d̂_x| > 1 − 1e-9), ê2 = ê3 × ê1. */
+export function segmentFrame(d0: Vec3): Axes {
+  const d = unit(d0);
+  const ref: Vec3 = Math.abs(d[0]) > 1 - 1e-9 ? [0, 1, 0] : [1, 0, 0];
+  const e1 = unit(sub3(ref, mul3(d, dt3(ref, d))));
+  return [e1, crs(d, e1), d];
+}
+/** Python `tube_axes`: rows (ê1 = d̂, ê2, ê3) for a cylinder/wire along d. */
+export function tubeAxes(d0: Vec3): Axes {
+  const F = segmentFrame(d0);
+  return [F[2], F[0], F[1]];
+}
+/** Rows of Rx(a)ᵀ, i.e. the columns of Rx(a) = [[1,0,0],[0,c,−s],[0,s,c]] as axes. */
+export function rxAxes(a: number): Axes {
+  const c = Math.cos(a),
+    s = Math.sin(a);
+  return [
+    [1, 0, 0],
+    [0, c, s],
+    [0, -s, c],
+  ];
+}

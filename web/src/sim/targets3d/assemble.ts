@@ -91,7 +91,7 @@ export class Target3D {
         this.model = new BirdModel(p as BirdParams, ctx);
         break;
       case 'pedestrian':
-        this.model = new PedestrianModel(p as PedestrianParams, ctx);
+        this.model = new PedestrianModel(p as PedestrianParams, ctx, this.traj.speedProfile());
         break;
       case 'cyclist':
         if (this.traj.state(0).s === null) throw new Error('cyclist: trajectory needs a travelled distance s(t) (a ∥ v0)');
@@ -143,9 +143,11 @@ export class Target3D {
 
   /** World-frame occluder boxes at time t. */
   boxes(t: number): WorldBox[] {
-    if (!this.model.occluders.length) return [];
+    const occ = this.model.occluders;
+    const list = typeof occ === 'function' ? occ.call(this.model, t) : occ;
+    if (!list.length) return [];
     const { tr, att } = this.body(t);
-    return this.model.occluders.map((o) => boxToWorld(o, tr.p, att.R));
+    return list.map((o) => boxToWorld(o, tr.p, att.R));
   }
 
   /**
@@ -184,7 +186,7 @@ export class Target3D {
    * Write the samples at time t (one per part, emission order) into out[off..] (stride 8, radar frame M).
    * amp = √(σ_PEC·10^(rcsScaleDb/10))·m·V·O (before the range law, Swerling and antenna gain). Returns the count.
    */
-  samples(t: number, env: RadarEnv, out: Float64Array, off = 0): number {
+  samples(t: number, env: RadarEnv, out: Float64Array, off = 0, vis?: Uint8Array, sigma?: Float64Array): number {
     const { parts } = this.world(t);
     const RWM = env.RWM,
       pR = env.mount.position;
@@ -199,12 +201,16 @@ export class Target3D {
       let ar = 0,
         ai = 0,
         pos = cM;
-      if (R > 1e-9 && this.occ[i]) {
+      if (R > 1e-9) {
         const s: Vec3 = [-cM[0] / R, -cM[1] / R, -cM[2] / R];
         const r = evalPrimitive(wp.prim, toLocal(axM, s), env.fc, toLocal(axM, env.pol.tx), toLocal(axM, env.pol.rx), env.lib);
-        const a = primitiveAmplitude(r, scaleDb);
-        ar = a.re;
-        ai = a.im;
+        if (vis) vis[i] = r.visible ? 1 : 0;
+        if (sigma) sigma[i] = r.sigma;
+        if (this.occ[i]) {
+          const a = primitiveAmplitude(r, scaleDb);
+          ar = a.re;
+          ai = a.im;
+        }
         const q = fromLocal(axM, r.q);
         pos = [cM[0] + q[0], cM[1] + q[1], cM[2] + q[2]];
       }

@@ -122,18 +122,21 @@ function rotorExtent(beta: number, rpm = 6000, db = 30): { ext: number; dv: numb
 }
 
 describe('3-D rotor micro-Doppler through the engine (S2-F1, S7-F2)', () => {
-  it('rotor-disc tilt β: Doppler extent follows Ω·L·cos β (β = 30/60/90°, ±2 bins; signed PO lobes)', () => {
-    // With 3d.md §2.6 literally (|sinc| amplitudes, the default for py/ts parity) the extent overshoots the tip speed
-    // (e.g. 94 m/s instead of 65 m/s at β = 30°): see web/STATUS.md › Parity issues. Signed lobes reproduce cos β.
+  it('rotor-disc tilt β: Doppler extent follows Ω·L·cos β (β = 30/60/90°, ±2.5 bins; signed PO amplitude)', () => {
+    // Signed PO amplitudes (G1 convention): the blade return equals the uniform-line integral, so the spectrum
+    // ends at the tip speed. With unsigned |sinc| amplitudes it overshoots (94 m/s instead of 65 m/s at β = 30°).
     const vt = 2 * Math.PI * 100 * 0.12;
-    PO_OPTIONS.signedLobes = true;
+    for (const beta of [30, 60, 90]) {
+      const { ext, dv } = rotorExtent(beta);
+      process.stdout.write(`β=${beta}°: extent ${ext.toFixed(2)} m/s vs Ω·L·cos β ${(vt * Math.cos(beta * DEG)).toFixed(2)} (bin ${dv.toFixed(2)})\n`);
+      // −30 dB edge of the time-max spectrum; ±2.5 bins (the extent edge sits between Bessel/HERM lines)
+      expect(Math.abs(ext - vt * Math.cos(beta * DEG)), `β=${beta}`).toBeLessThanOrEqual(2.5 * dv);
+    }
+    PO_OPTIONS.signedLobes = false;
     try {
-      for (const beta of [30, 60, 90]) {
-        const { ext, dv } = rotorExtent(beta);
-        expect(Math.abs(ext - vt * Math.cos(beta * DEG)), `β=${beta}`).toBeLessThanOrEqual(2 * dv);
-      }
+      expect(rotorExtent(30).ext).toBeGreaterThan(1.2 * vt * Math.cos(30 * DEG));
     } finally {
-      PO_OPTIONS.signedLobes = false;
+      PO_OPTIONS.signedLobes = true;
     }
   });
   it('S7-F2: a 3000 rpm drone in the drone preset raises warnMicro (tip speed with the 3-D LOS)', () => {

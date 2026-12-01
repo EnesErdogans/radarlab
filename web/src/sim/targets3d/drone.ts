@@ -5,7 +5,7 @@ import { G0 } from '../../geom/frames';
 import type { TrajState } from '../../geom/trajectory';
 import { mulberry32 } from '../rng';
 import type { ClassModel, ModelCtx, Part } from './model';
-import { DEG, TWO_PI, crs, rodrigues } from './util';
+import { DEG, TWO_PI, crs, rodrigues, tubeAxes } from './util';
 
 export interface DroneParams {
   nRotors: number;
@@ -63,7 +63,7 @@ export class DroneModel implements ClassModel {
     sp.push({ prim: { kind: 'ellipsoid', c: [0, 0, 0], a1: p.hullSemiAxes[0], a2: p.hullSemiAxes[1], a3: p.hullSemiAxes[2], material: p.hullMaterial }, bdot: ZERO });
     sp.push({ prim: { kind: 'ellipsoid', c: [0, 0, 0], a1: p.coreSemiAxes[0], a2: p.coreSemiAxes[1], a3: p.coreSemiAxes[2], material: p.coreMaterial }, bdot: ZERO });
     const cr = p.cameraRadius;
-    sp.push({ prim: { kind: 'ellipsoid', c: p.cameraPos, a1: cr, a2: cr, a3: cr, material: p.cameraMaterial }, bdot: ZERO });
+    sp.push({ prim: { kind: 'sphere', c: p.cameraPos, r: cr, material: p.cameraMaterial }, bdot: ZERO });
     for (let k = 0; k < nR; k++) {
       const a = this.alpha[k];
       const h = this.hubs[k];
@@ -74,7 +74,7 @@ export class DroneModel implements ClassModel {
       const rm = 0.5 * (p.armInner + p.armLength);
       const e1: Vec3 = [Math.sin(a), Math.cos(a), 0];
       sp.push({
-        prim: { kind: 'cylinder', c: [rm * e1[0], rm * e1[1], 0], axes: [e1, [0, 0, 1], [Math.cos(a), -Math.sin(a), 0]], ra: p.armRadius, L: p.armLength - p.armInner, material: p.frameMaterial },
+        prim: { kind: 'cylinder', c: [rm * e1[0], rm * e1[1], 0], axes: tubeAxes(e1), ra: p.armRadius, L: p.armLength - p.armInner, material: p.frameMaterial },
         bdot: ZERO,
       });
     }
@@ -89,7 +89,8 @@ export class DroneModel implements ClassModel {
   }
 
   emit(t: number, _tr: TrajState, att: AttitudeState, out: Part[]): void {
-    for (const s of this.staticParts) out.push(s);
+    // Python order: hull, core, camera, then per rotor k: motor, arm, blades
+    for (let i = 0; i < 3; i++) out.push(this.staticParts[i]);
     this.emitBlades(t, att, out, null);
   }
 
@@ -102,6 +103,7 @@ export class DroneModel implements ClassModel {
     for (let k = 0; k < this.hubs.length; k++) {
       const sk = k % 2 === 0 ? 1 : -1;
       const h = this.hubs[k];
+      if (out) out.push(this.staticParts[3 + 2 * k], this.staticParts[4 + 2 * k]);
       const psik = sk * om[k] * t + this.psi0[k];
       for (let b = 0; b < nB; b++) {
         const beta = psik + (TWO_PI * b) / nB;

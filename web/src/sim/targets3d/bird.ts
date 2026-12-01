@@ -4,7 +4,7 @@ import type { AttitudeState } from '../../geom/attitude';
 import type { TrajState } from '../../geom/trajectory';
 import { mulberry32 } from '../rng';
 import type { ClassModel, ModelCtx, Part } from './model';
-import { DEG, TWO_PI, add3, axpy, crs, dt3, mul3, rodrigues, sub3, unit, axesFromE1 } from './util';
+import { DEG, TWO_PI, add3, axpy, crs, dt3, mul3, rodrigues, sub3, unit, tubeAxes } from './util';
 
 export interface BirdParams {
   mass: number;
@@ -113,7 +113,7 @@ export class BirdModel implements ClassModel {
     for (const sg of [1, -1]) {
       const w = this.wing(t, sg);
       out.push({
-        prim: { kind: 'cylinder', c: axpy(w.S, p.L1 / 2, w.d1), axes: axesFromE1(w.d1), ra: p.upperRadius, L: p.L1, material: p.bodyMaterial },
+        prim: { kind: 'cylinder', c: axpy(w.S, p.L1 / 2, w.d1), axes: tubeAxes(w.d1), ra: p.upperRadius, L: p.L1, material: p.bodyMaterial },
         bdot: mul3(w.dd1, p.L1 / 2),
       });
       const e2r = rodrigues([0, 1, 0], w.d2, w.zeta);

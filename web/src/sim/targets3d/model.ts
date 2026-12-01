@@ -18,7 +18,8 @@ export interface ModelCtx {
 }
 
 export interface ClassModel {
-  readonly occluders: OccluderSpec[];
+  /** Box occluders in the body frame (may move, e.g. the pedestrian torso box): array or function of t. */
+  readonly occluders: OccluderSpec[] | ((t: number) => OccluderSpec[]);
   /** Number of parts emitted at every time (fixed per target). */
   readonly nParts: number;
   emit(t: number, tr: TrajState, att: AttitudeState, out: Part[]): void;

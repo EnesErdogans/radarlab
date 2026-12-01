@@ -9,7 +9,8 @@ import { mulberry32 } from '../src/sim/rng';
 
 export function loadGolden(name: string): any | null {
   const p = resolve(__dirname, '../../golden', name);
-  return existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : null;
+  // Python's json.dump may write Infinity / NaN (not JSON): map them before parsing
+  return existsSync(p) ? JSON.parse(readFileSync(p, 'utf8').replace(/-Infinity/g, '-1e999').replace(/Infinity/g, '1e999').replace(/NaN/g, 'null')) : null;
 }
 
 const flat = (x: any): number[] => (Array.isArray(x) ? x.flat(Infinity) : [x]);

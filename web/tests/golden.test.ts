@@ -22,6 +22,8 @@ const files = existsSync(dir)
   ? readdirSync(dir)
       .filter((f: string) => f.endsWith('.json') && f !== 'index.json')
       .sort()
+      // frozen v2 files (e.g. the line-blade drone) stay tested until G6
+      .concat(existsSync(join(dir, 'legacy')) ? readdirSync(join(dir, 'legacy')).filter((f: string) => f.endsWith('.json')).map((f: string) => `legacy/${f}`) : [])
   : [];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -111,7 +113,7 @@ describe('golden vectors (python reference)', () => {
     return;
   }
   for (const f of files) {
-    const g: Json = JSON.parse(readFileSync(join(dir, f), 'utf8'));
+    const g: Json = JSON.parse(readFileSync(join(dir, f), 'utf8').replace(/-Infinity/g, '-1e999').replace(/Infinity/g, '1e999'));
     const T = g.tolerances ?? {};
     describe(`${f}`, () => {
       // impairments golden is consumed by tests/impairments.test.ts
@@ -120,7 +122,7 @@ describe('golden vectors (python reference)', () => {
         return;
       }
       // G1 M2–M4 (frames, targets3d, scene3d cube) are consumed by tests/frames.test.ts / tests/targets3d.test.ts
-      if (['frames', 'targets3d', 'scene3d_cube'].includes(g.name ?? g.kind) || ['frames.json', 'targets3d.json', 'scene3d_cube.json'].includes(f)) {
+      if (['frames', 'targets3d', 'scene3d_cube'].includes(g.name ?? g.kind) || ['frames.json', 'targets3d.json', 'scene3d_cube.json'].includes(f) || (g.name === 'microdoppler_drone' && (g.conventionVersion ?? 0) >= 3)) {
         it('consumed by the G1 golden tests', () => {});
         return;
       }

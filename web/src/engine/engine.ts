@@ -573,7 +573,7 @@ export class Engine {
       if (st.p[2] !== 0 || t.type === 'drone' || t.type === 'bird' || t.type === 'point') t.z = st.p[2];
       const k = e.target.truthM(tt, env);
       const yM = k.R * Math.cos(k.phi) * Math.cos(k.theta);
-      if (k.R > rMax * 1.02 || k.groundRange < 1 || yM < 0.5 || Math.abs(k.theta) * (180 / Math.PI) > 75) {
+      if (k.R > rMax * 1.02 || k.groundRange < 1 || yM < 0.5 || Math.abs(k.theta) * (180 / Math.PI) > 75 || (t.loopSec !== undefined && tt >= t.loopSec)) {
         const init = this.initial.find((q) => q.id === t.id);
         if (init) {
           Object.assign(t, init);

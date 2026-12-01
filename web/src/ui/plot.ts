@@ -196,8 +196,8 @@ export class Heatmap {
     for (let row = 0; row < this.rows; row++)
       for (let col = 0; col < this.cols; col++, p++) {
         const i = map(col, row);
-        if (i < 0) {
-          u[p] = 0;
+        if (i < 0 || src[i] <= -250) {
+          u[p] = 0; // transparent: no data (e.g. spectrogram frame gaps)
           continue;
         }
         let v = (src[i] - lo) * k;
@@ -246,9 +246,11 @@ export class AutoRange {
     let mx = -Infinity;
     for (let i = 0; i < n; i++) {
       const v = data[i];
+      if (v <= -250) continue; // NO_DATA placeholders (S7-F7) count neither for the max nor the percentile
       if (v > mx) mx = v;
-      if (i % step === 0 && v > -250) s.push(v);
+      if (i % step === 0) s.push(v);
     }
+    if (!isFinite(mx)) return [isNaN(this.lo) ? -100 : this.lo, isNaN(this.hi) ? -75 : this.hi];
     s.sort((a, b) => a - b);
     const med = s.length ? s[Math.floor(pct * (s.length - 1))] : mx - dyn;
     const lo = Math.max(med - 3, mx - dyn);
