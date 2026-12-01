@@ -308,14 +308,21 @@ def case_cfar_alpha() -> dict[str, Any]:
 
 
 def case_presets() -> dict[str, Any]:
+    """v3 (G1): generated from ``shared/presets.json`` (single source)."""
+    from .config import preset_entry, preset_names, processing_defaults
     out = []
-    for name, fn in PRESETS.items():
-        cfg = fn()
-        out.append({"name": name, "config": cfg.to_dict(), "derived": cfg.derived(),
+    for name in preset_names():
+        cfg = RadarConfig.from_preset(name)
+        e = preset_entry(name)
+        out.append({"name": name, "config": cfg.to_dict(), "mount": e["mount"], "mountRad": cfg.mount_pose.to_dict(),
+                    "R_WM": cfg.mount_pose.R.tolist(), "processing": processing_defaults(name), "derived": cfg.derived(),
                     "virtualPos": cfg.virtual_pos.tolist(), "virtualPosZ": cfg.virtual_pos_z.tolist(),
                     "rangeWindow": dsp.get_window("hann", cfg.n_samples).tolist(),
                     "dopplerWindow": dsp.get_window("hann", cfg.n_chirps).tolist()})
-    return {"name": "presets", "goldenSet": GOLDEN_SET, "conventionVersion": CONVENTION_VERSION, "description": "Preset configs, derived quantities, periodic Hann windows",
+    return {"name": "presets", "goldenSet": GOLDEN_SET, "conventionVersion": 3,
+            "description": "Presets from shared/presets.json (docs/design/3d.md §6.3): config = "
+                           "RadarConfig.from_preset(name).to_dict() (mount in rad; shared stores degrees), merged processing "
+                           "settings, derived quantities, virtual array, periodic Hann windows",
             "presets": out, "tolerances": {"rel": 1e-12}}
 
 
@@ -550,7 +557,7 @@ ALL_CASES = {
     "cfar_maps": case_cfar_maps,
     "clustering": case_clustering,
     "tracker": case_tracker,
-    "microdoppler_drone": case_microdoppler_drone,
+    "legacy/microdoppler_drone_v2": case_microdoppler_drone,     # frozen v2 file (line blades), tested until G6
 }
 
 

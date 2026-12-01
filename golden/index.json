@@ -15,10 +15,13 @@
   "cfar_maps.json",
   "clustering.json",
   "tracker.json",
-  "microdoppler_drone.json",
+  "legacy/microdoppler_drone_v2.json",
   "impairments.json",
   "materials.json",
   "primitives.json",
-  "frames.json"
+  "frames.json",
+  "targets3d.json",
+  "scene3d_cube.json",
+  "microdoppler_drone.json"
  ]
 }

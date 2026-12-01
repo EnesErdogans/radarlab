@@ -147,6 +147,7 @@ def main() -> None:
         cases[name] = fn()
     for name, case in cases.items():
         p = args.out / f"{name}.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(dumps(case) + "\n")
         print(f"wrote {p} ({p.stat().st_size / 1024:.1f} KiB)")
     (args.out / "index.json").write_text(json.dumps({"goldenSet": GOLDEN_SET, "conventionVersion": CONVENTION_VERSION,
