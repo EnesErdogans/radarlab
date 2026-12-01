@@ -5,11 +5,16 @@ import { getFFT, type FFT } from '../dsp/fft';
 import { makeNormWindow, makeWindow } from '../dsp/window';
 import { Cfar2D } from '../dsp/cfar';
 import { Detector, type Detection } from '../dsp/detect';
-import { Spectrogram } from '../dsp/spectrogram';
-import { Synthesizer, swerlingLabelIndex, type PointScatterer } from '../sim/synth';
+import { Spectrogram, defaultStft } from '../dsp/spectrogram';
+import { Synthesizer, configPolarization, swerlingLabelIndex, type PointScatterer } from '../sim/synth';
+import { Scene3D, type Scene3DFrame } from '../sim/scene3d';
+import { legacyToSpec } from '../sim/targets3d/spec';
+import { Target3D } from '../sim/targets3d/assemble';
+import { parseMount } from '../geom/frames';
+import { MATERIALS } from '../em/library';
 import { Gaussian, hashSeed, mulberry32 } from '../sim/rng';
 import { PhaseNoiseGenerator, adcQuantize, butter, iqImbalance, lfilterRows, swerlingGains } from '../sim/impairments';
-import { targetKinematics, maxMicroRadialSpeed, type Target } from '../sim/targets';
+import type { Target } from '../sim/targets';
 import { Tracker, mergeDetections } from '../track/tracker';
 
 export const STAGES = ['synth', 'noise', 'impair', 'rangeFft', 'mti', 'dopplerFft', 'cfar', 'cluster', 'track', 'raMap', 'microDoppler', 'pack'] as const;
@@ -24,7 +29,7 @@ export interface OutBuffers {
   cutThrDb: Float32Array; // 4 × nR (CA, GO, SO, OS)
   ifRe: Float32Array; // N (channel 0, chirp 0)
   ifIm: Float32Array;
-  specDb: Float32Array; // cols × nfft
+  specDb: Float32Array; // cols × rows (time image, NO_DATA where empty)
 }
 
 export function allocOut(cfg: RadarConfig, d: Derived, A: number, specCols: number, specNfft: number): OutBuffers {
@@ -45,16 +50,23 @@ export function allocOut(cfg: RadarConfig, d: Derived, A: number, specCols: numb
 export interface TruthInfo {
   id: number;
   type: string;
-  x: number;
+  x: number; // world (ENU) position of the target centre
   y: number;
+  z: number;
   vx: number;
   vy: number;
-  range: number;
+  range: number; // slant range in the radar frame M
   vr: number;
-  azDeg: number;
+  azDeg: number; // θ = atan2(p_x, p_y) in M
+  elDeg: number; // φ in M
+  uX: number;
+  uZ: number;
+  groundRange: number;
+  heightW: number;
   rBin: number;
   dBin: number; // aliased Doppler bin (fftshifted)
-  maxMicro: number;
+  maxMicro: number; // max |v_r| of any part, blade/wing tip or foot (3-D LOS), over one micro period (S7-F2)
+  tipSpeed: number; // rotor blade tip speed Ω·L (drones), else 0
 }
 
 export interface TrackInfo {
@@ -74,9 +86,16 @@ export interface FrameMeta {
   M: number;
   A: number;
   N: number;
-  specCols: number;
-  specNfft: number;
-  specWin: number;
+  specCols: number; // pixel columns of the time image
+  specNfft: number; // Doppler rows of the image
+  specWin: number; // STFT window [slow-time samples]
+  specWinSec: number;
+  specDv: number; // velocity bin width λ/(2·T_w)
+  specVSpan: number; // displayed velocity half-span v_max/zoom [m/s]
+  specSpan: number; // displayed time span [s]
+  specTEnd: number; // time of the right image edge [s]
+  specFilled: number; // pixel columns with data (0 → "no data yet")
+  specGapped: boolean; // frames are not contiguous (gaps on the time axis)
   cutBin: number;
   selRangeBin: number;
   detections: Detection[];
@@ -86,7 +105,11 @@ export interface FrameMeta {
   cfarCount: number;
   noiseFloorDb: number;
   adcClipped: number; // rail samples clipped by the ADC model this frame
+  /** §5.5 scene description (world frame), drawn by G5 views. */
+  scene3d?: Scene3DFrame;
 }
+
+export const SPEC_COLS = 256;
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -102,6 +125,8 @@ export class Engine {
   cutOverride = -1; // user-chosen Doppler bin for the CFAR cut
   /** If set, synthesize these explicit point scatterers (state at frame start) instead of `targets`. */
   points: PointScatterer[] | null = null;
+  /** v2 compatibility (golden microdoppler_drone v2): synthesize the flat targets with the legacy 2-D models. */
+  legacyTargets = false;
   readonly A: number;
   readonly synth: Synthesizer;
   readonly cubeRe: Float64Array; // K×M×N (range FFT in place)
@@ -116,6 +141,8 @@ export class Engine {
   readonly det: Detector;
   readonly tracker: Tracker;
   readonly spec: Spectrogram;
+  /** 3-D scene (Rev 2): one Target3D per UI target, built with legacyToSpec(). */
+  scene: Scene3D;
   private wR: Float64Array;
   private wD: Float64Array;
   private fftN: FFT;
@@ -161,7 +188,10 @@ export class Engine {
       sigmaV: Math.max(0.1, d.dv),
       sigmaAz: Math.max(1, d.angleResDeg / 3) * (Math.PI / 180),
     });
-    this.spec = new Spectrogram(M);
+    this.spec = new Spectrogram(d.te, M, cfg.framePeriod, s.stft ?? defaultStft());
+    this.scene = new Scene3D(parseMount(cfg.mount), cfg.fc, configPolarization(cfg), MATERIALS);
+    this.scene.sceneOcclusion = !!s.sceneOcclusion;
+    this.buildScene();
     this.wR = makeNormWindow(s.rangeWindow, N);
     this.wD = makeNormWindow(s.dopplerWindow, M);
     this.fftN = getFFT(N);
@@ -175,28 +205,51 @@ export class Engine {
   setTargets(t: Target[], resetInitial = true): void {
     this.targets = t.map((x) => ({ ...x }));
     if (resetInitial) this.initial = t.map((x) => ({ ...x }));
+    this.buildScene();
+  }
+
+  /** (Re)build the 3-D scene from the UI targets; trajectories start at the current scene time. */
+  buildScene(): void {
+    const m = this.scene.env.mount;
+    this.scene.entries = this.targets.map((t) => ({ target: new Target3D(legacyToSpec(t), m), t0: this.time }));
   }
 
   truth(): TruthInfo[] {
     const d = this.d,
-      M = this.cfg.nChirps;
-    return this.targets.map((t) => {
-      const k = targetKinematics(t);
+      M = this.cfg.nChirps,
+      env = this.scene.env;
+    return this.scene.entries.map((e, i) => {
+      const t = this.targets[i];
+      const tt = this.time - e.t0;
+      const tg = e.target;
+      const k = tg.truthM(tt, env);
+      const { tr, att } = tg.body(tt);
+      const c = tg.model.centre;
+      const R = att.R;
+      const cx = tr.p[0] + R[0] * c[0] + R[1] * c[1] + R[2] * c[2],
+        cy = tr.p[1] + R[3] * c[0] + R[4] * c[1] + R[5] * c[2];
       let db = Math.round(k.vr / d.dv) + M / 2;
       db = ((db % M) + M) % M;
       return {
         id: t.id,
         type: t.type,
-        x: t.x,
-        y: t.y,
-        vx: t.vx,
-        vy: t.vy,
-        range: k.range,
+        x: cx,
+        y: cy,
+        z: k.heightW,
+        vx: tr.v[0],
+        vy: tr.v[1],
+        range: k.R,
         vr: k.vr,
-        azDeg: k.azDeg,
-        rBin: Math.round(k.range / d.rangeRes),
+        azDeg: (k.theta * 180) / Math.PI,
+        elDeg: (k.phi * 180) / Math.PI,
+        uX: k.uX,
+        uZ: k.uZ,
+        groundRange: k.groundRange,
+        heightW: k.heightW,
+        rBin: Math.round(k.R / d.rangeRes),
         dBin: db,
-        maxMicro: maxMicroRadialSpeed(t),
+        maxMicro: tg.maxRadialSpeed(tt, env),
+        tipSpeed: tg.tipSpeed(tt),
       };
     });
   }
@@ -216,7 +269,11 @@ export class Engine {
     const imp = s.imp;
     this.prepareFrameImpairments();
     if (this.points) this.synth.synthPoints(re, im, this.points, s, exactSynth);
-    else this.synth.synthTargets(re, im, this.targets, this.time, s, exactSynth);
+    else if (this.legacyTargets) this.synth.synthTargets(re, im, this.targets, this.time, s, exactSynth);
+    else {
+      this.scene.beginFrame(this.time + 0.5 * d.frameActive);
+      this.synth.synthScene(re, im, this.scene, this.time, s, exactSynth);
+    }
     if (s.clutter && s.nClutter > 0) this.synth.addClutter(re, im, s);
     if (imp?.leakage) {
       if (!this.leakPh || this.leakSeed !== s.seed) {
@@ -410,37 +467,31 @@ export class Engine {
     t0 = now();
     this.timings.raMap = t0 - t1;
 
-    // micro-Doppler: slow-time sequence at the selected target's range bin,
-    // TX0 channels beamformed toward the target's true azimuth.
+    // micro-Doppler: slow time of the selected target, range gate rBin ± gate summed coherently (no per-frame
+    // strongest-bin switching, T1-M8), TX0 channels beamformed with the 3-D direction cosines u_x = sinθ·cosφ and
+    // u_z = sinφ including the z term (S2-F11).
     let sel = truth.find((t) => t.id === this.selectedId);
     if (!sel && truth.length) sel = truth[0];
     let selR = -1;
     if (sel) {
       selR = Math.min(nR - 1, Math.max(0, sel.rBin));
-      // choose the strongest of rBin−1..rBin+1 (range-migration / extended targets)
-      let best = selR,
-        bp = -1;
-      for (let r = Math.max(0, selR - 1); r <= Math.min(nR - 1, selR + 1); r++) if (this.rangeP[r] > bp) {
-        bp = this.rangeP[r];
-        best = r;
-      }
-      selR = best;
-      const u = Math.sin((sel.azDeg * Math.PI) / 180);
+      const gate = Math.max(0, Math.round(s.stft?.gate ?? 1));
       this.seqRe.fill(0);
       this.seqIm.fill(0);
       for (let rx = 0; rx < d.nRx; rx++) {
-        const ph = 2 * Math.PI * d.virtPos[rx] * u; // undo the (negative) spatial phase
+        const ph = 2 * Math.PI * (d.virtPos[rx] * sel.uX + d.virtPosZ[rx] * sel.uZ); // undo the (negative) spatial phase
         const c = Math.cos(ph),
           sn = Math.sin(ph);
-        for (let m = 0; m < M; m++) {
-          const j = (rx * M + m) * N + selR;
-          const a = this.cubeRe[j],
-            b = this.cubeIm[j];
-          this.seqRe[m] += a * c - b * sn;
-          this.seqIm[m] += a * sn + b * c;
-        }
+        for (let r = Math.max(0, selR - gate); r <= Math.min(nR - 1, selR + gate); r++)
+          for (let m = 0; m < M; m++) {
+            const j = (rx * M + m) * N + r;
+            const a = this.cubeRe[j],
+              b = this.cubeIm[j];
+            this.seqRe[m] += a * c - b * sn;
+            this.seqIm[m] += a * sn + b * c;
+          }
       }
-      if (updateState) this.spec.push(this.seqRe, this.seqIm, M);
+      if (updateState) this.spec.push(this.seqRe, this.seqIm, M, this.time);
     }
     t1 = now();
     this.timings.microDoppler = t1 - t0;
@@ -449,7 +500,8 @@ export class Engine {
     let cutBin = this.cutOverride >= 0 && this.cutOverride < M ? this.cutOverride : sel ? sel.dBin : M / 2;
     this.cfar.cut(this.P, cutBin, this.cutThr);
 
-    let floorDb = 0;
+    let floorDb = 0,
+      specFilled = 0;
     if (out) {
       const L10 = 10 / Math.LN10;
       const P = this.P;
@@ -467,7 +519,7 @@ export class Engine {
       for (let i = 0; i < 4 * nR; i++) out.cutThrDb[i] = L10 * Math.log(this.cutThr[i] + 1e-30);
       const ra = this.raP;
       for (let i = 0; i < nR * A; i++) out.raDb[i] = L10 * Math.log(ra[i] + 1e-30);
-      this.spec.toDb(out.specDb);
+      specFilled = this.spec.image(out.specDb, SPEC_COLS, this.spec.lastT, s.stft?.historySec ?? 2);
     }
     t0 = now();
     this.timings.pack = t0 - t1;
@@ -479,9 +531,16 @@ export class Engine {
       M,
       A,
       N,
-      specCols: this.spec.cols,
-      specNfft: this.spec.nfft,
+      specCols: SPEC_COLS,
+      specNfft: this.spec.rows,
       specWin: this.spec.win,
+      specWinSec: this.spec.windowSec(),
+      specDv: this.spec.velocityRes(d.lambda),
+      specVSpan: this.spec.velocitySpan(d.lambda),
+      specSpan: s.stft?.historySec ?? 2,
+      specTEnd: this.spec.lastT,
+      specFilled,
+      specGapped: this.spec.gapped,
       cutBin,
       selRangeBin: selR,
       detections: this.det.dets.slice(0, this.det.count).map((x) => ({ ...x })),
@@ -491,27 +550,35 @@ export class Engine {
       cfarCount: cf.count,
       noiseFloorDb: floorDb,
       adcClipped: this.adcClipped,
+      scene3d: s.emitScene3d === false ? undefined : this.scene.describe(this.time, d.fovDeg),
     };
     if (advance) this.advance();
     return meta;
   }
 
-  /** Advance bulk target motion by one frame period; reset targets that leave the coverage. */
+  /** Advance the scene time by one frame period; targets leaving the coverage restart from their initial state. */
   advance(): void {
     const dt = this.cfg.framePeriod;
     this.frame++;
     this.time += dt;
-    const rMax = this.d.rMax;
+    const rMax = this.d.rMax,
+      env = this.scene.env;
     for (let i = 0; i < this.targets.length; i++) {
       const t = this.targets[i];
-      t.x += t.vx * dt;
-      t.y += t.vy * dt;
-      t.z += t.vz * dt;
-      const r = Math.hypot(t.x, t.y);
-      const az = Math.abs(Math.atan2(t.x, t.y)) * (180 / Math.PI);
-      if (r > rMax * 1.02 || r < 1 || t.y < 0.5 || az > 75) {
+      const e = this.scene.entries[i];
+      const tt = this.time - e.t0;
+      const st = e.target.traj.state(tt);
+      t.x = st.p[0];
+      t.y = st.p[1];
+      if (st.p[2] !== 0 || t.type === 'drone' || t.type === 'bird' || t.type === 'point') t.z = st.p[2];
+      const k = e.target.truthM(tt, env);
+      const yM = k.R * Math.cos(k.phi) * Math.cos(k.theta);
+      if (k.R > rMax * 1.02 || k.groundRange < 1 || yM < 0.5 || Math.abs(k.theta) * (180 / Math.PI) > 75) {
         const init = this.initial.find((q) => q.id === t.id);
-        if (init) Object.assign(t, init);
+        if (init) {
+          Object.assign(t, init);
+          this.scene.entries[i] = { target: new Target3D(legacyToSpec(t), env.mount), t0: this.time };
+        }
       }
     }
   }

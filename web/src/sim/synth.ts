@@ -14,6 +14,8 @@ import { DEFAULT_POLARIZATION, type Polarization, type PrimitiveSpec, evalPrimit
 import { MATERIALS } from '../em/library';
 import type { MaterialLibrary } from '../em/materials';
 import { IDENTITY_AXES, fromLocal, type Vec3 } from '../em/vec';
+import type { Scene3D } from './scene3d';
+import { SAMPLE_STRIDE } from './targets3d/assemble';
 
 const TWO_PI = 2 * Math.PI;
 
@@ -79,6 +81,7 @@ export class Synthesizer {
   private zRe: Float64Array;
   private zIm: Float64Array;
   private scat: Float64Array;
+  private smp: Float64Array = new Float64Array(64 * SAMPLE_STRIDE);
   private cr: Float64Array;
   private ci: Float64Array;
   private bases: Int32Array;
@@ -362,6 +365,48 @@ export class Synthesizer {
             const rcs = swP ? sc[o + 6] * swP[ti] : sc[o + 6],
               ph0 = swF ? sc[o + 7] + swF[ti] : sc[o + 7];
             this.addScatterer(re, im, tx, m, sc[o], sc[o + 1], sc[o + 2], sc[o + 3], sc[o + 4], sc[o + 5], rcs, ph0, s, exact, sc[o + 8], sc[o + 9], sc[o + 10]);
+          }
+        }
+      }
+  }
+
+  /**
+   * Rev 2 synthesis (3d.md §2.6, D4): every target of the 3-D scene emits per-(TX, chirp) samples
+   * {pos_M, vel_M, complex amp} (stride 8) evaluated at t_{m,t} = tFrame + m·Te + t·Tc; the sample's amplitude
+   * a replaces √rcs·e^{jφ0} and then gets the Rev 1 range law. One Swerling gain per target (scene order).
+   * Box occlusion must have been evaluated for the frame (scene.beginFrame).
+   */
+  synthScene(re: Float64Array, im: Float64Array, scene: Scene3D, tFrame: number, s: SimSettings, exact: boolean): void {
+    const cfg = this.cfg,
+      d = this.d;
+    re.fill(0);
+    im.fill(0);
+    const need = scene.maxParts * SAMPLE_STRIDE;
+    if (this.smp.length < need) this.smp = new Float64Array(need);
+    const sm = this.smp;
+    const swP = this.swPow,
+      swF = this.swPh;
+    const ents = scene.entries;
+    for (let tx = 0; tx < d.nTx; tx++)
+      for (let m = 0; m < cfg.nChirps; m++) {
+        const tc = m * d.te + tx * cfg.chirpPeriod;
+        this.beginChirp(tc);
+        const t = tFrame + tc;
+        for (let ti = 0; ti < ents.length; ti++) {
+          const e = ents[ti];
+          const n = e.target.samples(t - e.t0, scene.env, sm, 0);
+          for (let i = 0; i < n; i++) {
+            const o = i * SAMPLE_STRIDE;
+            const ar = sm[o + 6],
+              ai = sm[o + 7];
+            let rcs = ar * ar + ai * ai;
+            if (rcs === 0) continue;
+            let ph0 = Math.atan2(ai, ar);
+            if (swP) {
+              rcs *= swP[ti];
+              ph0 += swF![ti];
+            }
+            this.addScatterer(re, im, tx, m, sm[o], sm[o + 1], sm[o + 2], sm[o + 3], sm[o + 4], sm[o + 5], rcs, ph0, s, exact);
           }
         }
       }

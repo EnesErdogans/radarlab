@@ -7,8 +7,8 @@
 // synthesiser weights its amplitude by sinc(Φ), Φ = (2π/λ)·(seg·û_LOS), the
 // Martin & Mulgrew (1990) closed-form uniform-blade integral (see synth.ts).
 
-export type TargetType = 'point' | 'car' | 'pedestrian' | 'drone' | 'bird';
-export const TARGET_TYPES: TargetType[] = ['point', 'car', 'pedestrian', 'drone', 'bird'];
+export type TargetType = 'point' | 'car' | 'pedestrian' | 'drone' | 'bird' | 'cyclist';
+export const TARGET_TYPES: TargetType[] = ['point', 'car', 'pedestrian', 'cyclist', 'drone', 'bird'];
 
 export interface Target {
   id: number;
@@ -30,6 +30,10 @@ export interface Target {
   bodyRcs?: number; // drone body RCS [m²] (absolute); UI default = rcs·0.8
   bladeRcs?: number; // per-blade peak (flash) RCS [m²]; UI default splits rcs·0.2
   flapHz?: number; // bird flapping frequency
+  // Rev 2 (G1): the engine converts this flat UI target with legacyToSpec() (sim/targets3d/spec.ts).
+  seed?: number; // RNG seed of the micro-motion phases (default: id)
+  rcsScaleDb?: number; // composite classes: RCS from geometry/materials, scaled by this (dB)
+  bladeMaterial?: string; // drone blade material (abs_2mm | cfrp | …)
 }
 
 // px,py,pz, vx,vy,vz, rcs, phase0, segx,segy,segz
@@ -48,6 +52,8 @@ export function defaultTarget(type: TargetType, id: number, x = 0, y = 20): Targ
       return { ...base, z: 2, vy: -2, rcs: 0.05, rpm: 6000, bladeLength: 0.12, nRotors: 4, nBlades: 2 };
     case 'bird':
       return { ...base, z: 3, vx: 6, rcs: 0.02, flapHz: 6 };
+    case 'cyclist':
+      return { ...base, z: 0, vx: 4, rcs: 1 };
   }
 }
 
@@ -64,6 +70,8 @@ export function scattererCount(t: Target): number {
       return 1 + (t.nRotors ?? 4) * (t.nBlades ?? 2);
     case 'bird':
       return 3;
+    case 'cyclist':
+      return 1;
   }
 }
 
@@ -136,6 +144,7 @@ export function evalTarget(tg: Target, t: number, out: Float64Array, off: number
   };
   switch (tg.type) {
     case 'point':
+    case 'cyclist': // legacy 2-D path has no cyclist model (3-D model: sim/targets3d/cyclist.ts)
       put(bx, by, bz, tg.vx, tg.vy, tg.vz, tg.rcs, 0);
       break;
     case 'car': {

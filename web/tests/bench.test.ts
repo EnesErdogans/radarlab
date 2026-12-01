@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PRESETS, defaultSettings, derive, type PresetId } from '../src/config/radar';
-import { Engine, allocOut, STAGES } from '../src/engine/engine';
+import { Engine, allocOut, SPEC_COLS, STAGES } from '../src/engine/engine';
 import { defaultScene } from '../src/sim/scenes';
 
 // Not a strict perf gate (CI machines vary) — logs per-stage timings and checks the chain runs end-to-end.
@@ -10,7 +10,7 @@ describe('engine benchmark', () => {
       const p = PRESETS[id];
       const s = { ...defaultSettings(), ...p.settings };
       const e = new Engine(p.cfg, s, defaultScene(id));
-      const out = allocOut(p.cfg, derive(p.cfg), s.angleFft, e.spec.cols, e.spec.nfft);
+      const out = allocOut(p.cfg, derive(p.cfg), s.angleFft, SPEC_COLS, e.spec.rows);
       for (let i = 0; i < 3; i++) e.runFrame(out); // warm-up
       const n = 8;
       const acc: Record<string, number> = {};

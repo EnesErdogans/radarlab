@@ -211,8 +211,10 @@ class WaypointTrajectory implements Trajectory {
       s = this.sEnd;
       hold = true;
     } else if (t < 0) {
+      // before the start the state holds at the first point (v = 0), as the Python reference
       i = 0;
-      s = this.V[0] * t;
+      s = 0;
+      hold = true;
     } else {
       i = 0;
       while (i < n - 2 && t >= this.tSt[i + 1]) i++;
@@ -221,11 +223,7 @@ class WaypointTrajectory implements Trajectory {
     const ds = this.st[i + 1] - this.st[i];
     const slope = (this.z[i + 1] - this.z[i]) / ds;
     const z = this.z[i] + slope * (s - this.st[i]);
-    let h: { x: number; y: number; psi: number; arc: WpSeg | null };
-    if (s < 0) {
-      const g = this.segs[0];
-      h = { x: g.x0 + s * g.dx, y: g.y0 + s * g.dy, psi: Math.atan2(g.dx, g.dy), arc: null };
-    } else h = this.horiz(s);
+    const h = this.horiz(s);
     // travelled distance: Σ horizontal length·√(1 + slope²) over completed legs + the partial leg
     let dist = 0;
     for (let j = 0; j < i; j++) {
@@ -233,7 +231,7 @@ class WaypointTrajectory implements Trajectory {
       dist += (this.st[j + 1] - this.st[j]) * Math.sqrt(1 + sl * sl);
     }
     dist += (s - this.st[i]) * Math.sqrt(1 + slope * slope);
-    if (hold) return { p: [h.x, h.y, this.z[n - 1]], v: [0, 0, 0], a: [0, 0, 0], s: dist };
+    if (hold) return { p: [h.x, h.y, z], v: [0, 0, 0], a: [0, 0, 0], s: dist };
     const V = this.V[i];
     const v: Vec3 = [V * Math.sin(h.psi), V * Math.cos(h.psi), V * slope];
     let a: Vec3 = [0, 0, 0];

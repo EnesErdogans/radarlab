@@ -2,6 +2,7 @@
 // Field names follow docs/PROJECT_BRIEF.md (camelCase). SI units internally.
 
 import { defaultImpairments, type ImpairmentSettings } from '../sim/impairments';
+import { defaultStft, type StftSettings } from '../dsp/spectrogram';
 export const C0 = 299792458;
 
 export type IqMode = 'complex' | 'real';
@@ -22,6 +23,8 @@ export interface RadarConfig {
   iqMode: IqMode;
   /** Rev 2 (3d.md §2.5): tx/rx polarization unit vectors in the radar frame M; default [1,0,0] (horizontal). */
   polarization?: { tx: number[]; rx: number[] };
+  /** Rev 2 (3d.md §1.3): radar mount pose {position, yaw, pitch, roll} (rad, or …Deg); missing ⇒ identity. */
+  mount?: { position: number[]; yaw?: number; pitch?: number; roll?: number; yawDeg?: number; pitchDeg?: number; rollDeg?: number };
   /** TS-only extra: ramp duration [s] (for "ADC window > ramp" checks). Defaults to chirpPeriod. */
   rampTime?: number;
 }
@@ -171,6 +174,12 @@ export interface SimSettings {
   maxDetections: number;
   /** Hardware impairments (roadmap A4); all off by default. */
   imp: ImpairmentSettings;
+  /** Micro-Doppler STFT (window in ms, history, range gate; S2-F6/F7). */
+  stft: StftSettings;
+  /** Cross-target box occlusion (3d.md §2.7; default: own occluders only). */
+  sceneOcclusion: boolean;
+  /** Emit the §5.5 scene3d description with every frame. */
+  emitScene3d: boolean;
 }
 
 export function defaultSettings(): SimSettings {
@@ -193,6 +202,9 @@ export function defaultSettings(): SimSettings {
     angleFft: 64,
     maxDetections: 256,
     imp: defaultImpairments(),
+    stft: defaultStft(),
+    sceneOcclusion: false,
+    emitScene3d: true,
   };
 }
 

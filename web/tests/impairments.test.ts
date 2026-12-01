@@ -25,7 +25,7 @@ import {
   type PhaseNoiseParams,
 } from '../src/sim/impairments';
 import { getFFT } from '../src/dsp/fft';
-import { Engine, allocOut } from '../src/engine/engine';
+import { Engine, allocOut, SPEC_COLS } from '../src/engine/engine';
 import { defaultScene } from '../src/sim/scenes';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -331,7 +331,7 @@ describe('impairments in the engine', () => {
     const e0 = new Engine(p.cfg, base, defaultScene('automotive'));
     const imp = { ...defaultImpairments(), phaseNoise: true, leakage: true, swerling: 1 as const, iq: true, ifFilter: true, adc: true, adcFullScaleDb: 30 };
     const e1 = new Engine(p.cfg, { ...base, imp }, defaultScene('automotive'));
-    const out = allocOut(p.cfg, e0.d, base.angleFft, e0.spec.cols, e0.spec.nfft);
+    const out = allocOut(p.cfg, e0.d, base.angleFft, SPEC_COLS, e0.spec.rows);
     const m0 = e0.runFrame(out);
     const m1 = e1.runFrame(out);
     expect(m1.adcClipped).toBeGreaterThanOrEqual(0);

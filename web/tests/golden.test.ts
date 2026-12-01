@@ -119,6 +119,11 @@ describe('golden vectors (python reference)', () => {
         it('consumed by tests/impairments.test.ts', () => {});
         return;
       }
+      // G1 M2–M4 (frames, targets3d, scene3d cube) are consumed by tests/frames.test.ts / tests/targets3d.test.ts
+      if (['frames', 'targets3d', 'scene3d_cube'].includes(g.name ?? g.kind) || ['frames.json', 'targets3d.json', 'scene3d_cube.json'].includes(f)) {
+        it('consumed by the G1 golden tests', () => {});
+        return;
+      }
       // G1b M1 (materials, primitives) is consumed by tests/em_golden.test.ts
       if (g.kind === 'materials' || g.kind === 'primitives') {
         it('consumed by tests/em_golden.test.ts', () => {});
@@ -348,6 +353,7 @@ describe('golden vectors (python reference)', () => {
         if (g.slowTime?.re) {
           it('micro-Doppler slow-time y[m] at the target range bin (range FFT, Hann, Σw-normalised)', () => {
             const e = new Engine(cfg, s, [target]);
+            e.legacyTargets = true; // v2 file: legacy line-blade drone (frozen until G6)
             e.synthesizeAndTransform(true); // range FFT in place → cubeRe/cubeIm (K×M×N)
             const M = cfg.nChirps,
               N = cfg.nSamples;

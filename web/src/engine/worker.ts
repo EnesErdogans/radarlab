@@ -3,14 +3,14 @@
 // the main thread and handed back with the next request (ping-pong pool), so the
 // steady state allocates no large arrays.
 
-import { Engine, allocOut, type OutBuffers } from './engine';
+import { Engine, allocOut, SPEC_COLS, type OutBuffers } from './engine';
 import { transferList, type FromWorker, type ToWorker } from './protocol';
 
 let engine: Engine | null = null;
 const pool: OutBuffers[] = [];
 
 function fits(b: OutBuffers, e: Engine): boolean {
-  return b.rdDb.length === e.d.nRangeBins * e.cfg.nChirps && b.raDb.length === e.d.nRangeBins * e.A && b.ifRe.length === e.cfg.nSamples && b.specDb.length === e.spec.cols * e.spec.nfft;
+  return b.rdDb.length === e.d.nRangeBins * e.cfg.nChirps && b.raDb.length === e.d.nRangeBins * e.A && b.ifRe.length === e.cfg.nSamples && b.specDb.length === SPEC_COLS * e.spec.rows;
 }
 
 function post(msg: FromWorker, transfer: Transferable[] = []): void {
@@ -58,7 +58,7 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
       case 'frame': {
         if (!engine) return;
         if (m.recycle && fits(m.recycle, engine)) pool.push(m.recycle);
-        const out = pool.pop() ?? allocOut(engine.cfg, engine.d, engine.A, engine.spec.cols, engine.spec.nfft);
+        const out = pool.pop() ?? allocOut(engine.cfg, engine.d, engine.A, SPEC_COLS, engine.spec.rows);
         const t0 = performance.now();
         const meta = engine.runFrame(out, m.advance, m.advance);
         const computeMs = performance.now() - t0;

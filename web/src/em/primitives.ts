@@ -85,7 +85,16 @@ export interface PrimitiveResponse {
   visible: boolean;
   /** Blade only: which term dominated. */
   term?: 'plate' | 'wire';
+  /** Sign (±1) of the PO sinc lobes of the blade terms (used only with PO_OPTIONS.signedLobes). */
+  sgn?: number;
 }
+/**
+ * PO_OPTIONS.signedLobes (default false = 3d.md §2.6 literally, py/ts parity): §2.6 builds a = √σ·m, which drops the
+ * sign of the sinc lobes, so a blade's return is |sinc| instead of the exact uniform-line integral sinc. That kink at
+ * every null spreads the rotor spectrum beyond the tip speed (web/STATUS.md › Parity issues). With the option on,
+ * blade amplitudes keep the lobe sign (the Martin & Mulgrew line integral).
+ */
+export const PO_OPTIONS = { signedLobes: false };
 
 export interface Polarization {
   tx: Vec3;
@@ -228,6 +237,8 @@ export function evalPrimitive(p0: PrimitiveSpec, s: Vec3, fHz: number, et: Vec3,
         plate = { sigma: plateSigma(l, w, s, k, lambda), m: singleBounce(c, s, n, theta, et, er), q: Z3, visible: true, term: 'plate' };
       }
       const wire: PrimitiveResponse = { sigma: wireSigma(l, re, s1, k, lambda), m: wireFactor(c, s, et, er), q: Z3, visible: true, term: 'wire' };
+      plate.sgn = Math.sign(sinc(k * l * s[0]) * sinc(k * w * s[1])) || 1;
+      wire.sgn = Math.sign(sinc(k * l * s[0])) || 1;
       return Math.sqrt(plate.sigma) * abs(plate.m) >= Math.sqrt(wire.sigma) * abs(wire.m) ? plate : wire;
     }
     case 'dihedral': {
@@ -264,7 +275,7 @@ export function evalPrimitiveParent(p: PrimitiveSpec, sParent: Vec3, fHz: number
 /** Complex sample amplitude a = √(σ·10^(rcsScaleDb/10))·m·V (§2.6, before the range law and Swerling). */
 export function primitiveAmplitude(r: PrimitiveResponse, rcsScaleDb = 0): Complex {
   if (!r.visible || r.sigma <= 0) return ZERO;
-  return scale(r.m, Math.sqrt(r.sigma * Math.pow(10, rcsScaleDb / 10)));
+  return scale(r.m, (PO_OPTIONS.signedLobes ? (r.sgn ?? 1) : 1) * Math.sqrt(r.sigma * Math.pow(10, rcsScaleDb / 10)));
 }
 
 /** Effective RCS |a|² of a response [m²]. */
