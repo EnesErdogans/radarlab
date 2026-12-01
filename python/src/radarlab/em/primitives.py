@@ -169,3 +169,17 @@ def evaluate_primitive(spec: dict, s_parent, f_hz: float, e_tx=(1.0, 0.0, 0.0),
     A = np.asarray(spec.get("axes", np.eye(3)), float)
     return evaluate_local(spec, A @ np.asarray(s_parent, float), f_hz, A @ np.asarray(e_tx, float),
                           A @ np.asarray(e_rx, float))
+
+
+def coherent_rcs(prims: list[dict], s_parent, f_hz: float, e_tx=(1.0, 0.0, 0.0), e_rx=(1.0, 0.0, 0.0)) -> float:
+    """Far-field monostatic RCS of primitives in one (parent) frame:
+    σ = |Σ √σ_i·m_i·V_i·exp(j·2k·ŝ·(c_i + R_i q_i))|² (no occlusion, φ0 = 0); a static check helper."""
+    s = np.asarray(s_parent, float)
+    k = 2 * np.pi * f_hz / C0
+    tot = 0j
+    for p in prims:
+        r = evaluate_primitive(p, s, f_hz, e_tx, e_rx)
+        A = np.asarray(p.get("axes", np.eye(3)), float)
+        pos = np.asarray(p.get("c", (0.0, 0.0, 0.0)), float) + A.T @ r.q
+        tot += r.amplitude * np.exp(2j * k * float(s @ pos))
+    return float(abs(tot) ** 2)

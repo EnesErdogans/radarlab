@@ -45,11 +45,11 @@ Real data: `radarlab.io.parse_ti_cfg("profile.cfg")` gives a `TiCfg` (`.config` 
 | `config` | `RadarConfig` (+ derived quantities, validation warnings, camelCase JSON) and presets `automotive_77ghz`, `awr1843_like`, `drone_24ghz`, `micro_doppler_24ghz` |
 | `scene` | `PointTarget`, `Car`, `Pedestrian` (Boulic/Chen), `Drone` (Martin & Mulgrew blades), `Bird`, `ClutterField`/`static_clutter`, `Scene` |
 | `signal` | exact beat synthesis (TDM timing, intra-chirp motion, RVP term), 'snr'/'physical' amplitude, complex/real IQ |
-| `impairments` | Swerling 1–4, ADC quantization/clipping, IF HPF/LPF, range-correlated phase noise, TX→RX leakage, IQ imbalance, two-ray multipath, FMCW interferer |
+| `impairments` | Swerling 0/1/3 (one gain per target; SW2/4 removed, `ValueError`), ADC quantization/clipping, IF HPF/LPF, range-correlated phase noise, TX→RX leakage, IQ imbalance, two-ray multipath, FMCW interferer |
 | `dsp` | windows, range/Doppler FFT, MTI, RD power, 2-D CFAR (CA/GO/SO/OS, cached α), clustering (connected/DBSCAN), parabolic refinement, TDM compensation, FFT/MVDR/MUSIC DoA, elevation, range-angle map, point cloud, micro-Doppler STFT |
 | `track` | EKF constant-velocity tracker, measurement (R, θ, vr), GNN with χ² gate, M/N confirm, delete after misses |
 | `pipeline` | `simulate_frame`, `process_frame` → `FrameResult`, `Simulator` |
-| `metrics` | CRLB (range/velocity/angle), ML tone estimator, RMSE, analytic Pd for Swerling 0–3 with non-coherent integration, empirical Pd/Pfa |
+| `metrics` | CRLB (range/velocity/angle), ML tone estimator, RMSE, analytic Pd for Swerling 0–4 (SW2/4 as per-channel references) with non-coherent integration, empirical Pd/Pfa |
 | `io` | TI SDK `.cfg` parser, DCA1000 `.bin` reader/writer (xWR16/18/68xx, SWRA581 layout) |
 | `golden` | golden-vector case builders (used by `scripts/export_golden.py` and tests) |
 | `validation` | validation matrix V1–V11 (Pfa, Pd, CRLB, phase noise, multipath, IQ, interference, micro-Doppler, TDM, golden, DCA1000 closed loop) |
@@ -88,7 +88,7 @@ Run `python examples/<name>.py` from `python/examples` (matplotlib is required).
   * GO/SO split cells into halves by the sign of the range offset; cells with zero range offset are split by the sign of the Doppler offset.
     At range edges, n = min(halves). If a half has fewer than a quarter of the training cells, CA is used instead.
 * **Phase noise.** One realisation per frame is shared by all TX, RX, scatterers and `Leakage` paths. Each path gets φ(t) − φ(t − τ).
-* **Swerling 1/3.** One gain per scatterer per frame, shared by all channels and chirps.
+* **Swerling 1/3.** One gain per target label per frame, shared by all channels, chirps and scatterers of the target (Rev 2). SW2/4 are not synthesised (`ValueError`): chirp-to-chirp decorrelation needs frequency agility (docs/design/3d.md §4).
 * **Rotor blades.** The default is the line-blade model: one line scatterer per blade, weighted by sinc((2πℓ/λ)·û_blade·û_LOS) (Martin & Mulgrew).
   `blade_model='points'` is the discretised reference.
   The flash rate is N_b·f_rot for even N_b and 2·N_b·f_rot for odd N_b.
