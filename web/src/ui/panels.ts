@@ -853,19 +853,19 @@ export class MicroPanel extends CanvasPanel {
       c.textBaseline = 'middle';
       c.fillText(t('noSpecData'), rect.x + rect.w / 2, rect.y + rect.h / 2);
     }
-    drawAxes(c, a, `${t('time')} [${t('seconds')}]`, `${t('velocity')} [m/s]`, { grid: false });
+    const info = t('specInfo', { w: (m.specWinSec * 1e3).toFixed(m.specWinSec < 0.01 ? 2 : 1), dv: m.specDv.toFixed(m.specDv < 1 ? 2 : 1) }) + (m.specGapped ? ` · ${t('specGaps')}` : '');
+    drawAxes(c, a, `${t('time')} [${t('seconds')}] · ${info}`, `${t('velocity')} [m/s]`, { grid: false });
     const tr = selTruth(f, this.app.selectedId());
     c.font = THEME.fontSmall;
     c.fillStyle = THEME.text;
     c.textAlign = 'left';
     c.textBaseline = 'middle';
-    const info = t('specInfo', { w: (m.specWinSec * 1e3).toFixed(m.specWinSec < 0.01 ? 2 : 1), dv: m.specDv.toFixed(m.specDv < 1 ? 2 : 1) }) + (m.specGapped ? ` · ${t('specGaps')}` : '');
     if (tr) {
       // S7-F2: tip speed Ω·L and the 3-D-LOS radial extent (blade tips, wing tips, feet) instead of the blade centre
       const tip = tr.tipSpeed > 0 ? ` · ${t('tipSpeed', { v: tr.tipSpeed.toFixed(1) })}` : '';
       const extra = tr.maxMicro > 0.1 ? ` · ${t('microParts', { v: tr.maxMicro.toFixed(1) })}` : '';
-      c.fillText(`${t('selected')}: ${typeName(tr)} · R = ${tr.range.toFixed(1)} m${tip}${extra} · ${info}`, rect.x, 11);
-    } else c.fillText(`${t('noSel')} · ${info}`, rect.x, 11);
+      c.fillText(`${typeName(tr)} · R = ${tr.range.toFixed(1)} m${tip}${extra}`, rect.x, 11);
+    } else c.fillText(t('noSel'), rect.x, 11);
   }
   protected hover(p: { x: number; y: number }): void {
     const a = this.axes;

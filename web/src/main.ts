@@ -47,6 +47,13 @@ function presetState(id: PresetId, keep?: Partial<State>): State {
 }
 
 let st = presetState(startPreset);
+{
+  // ?stft=blade|rotor|bird|pedestrian selects a micro-Doppler window preset
+  const sp = STFT_PRESETS.find((p) => p.id === url.get('stft'));
+  if (sp) st.s.stft = { ...st.s.stft, winMs: sp.winMs, zoom: STFT_ZOOM[sp.id] ?? 1, historySec: sp.winMs >= 100 ? 8 : sp.winMs >= 20 ? 4 : 2 };
+  const sel = Number(url.get('select'));
+  if (st.targets.some((q) => q.id === sel)) st.selectedId = sel;
+}
 if (url.get('lang') === 'tr') setLang('tr');
 
 // ------------------------------------------------------------------ worker
