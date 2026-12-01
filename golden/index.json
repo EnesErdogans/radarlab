@@ -18,6 +18,7 @@
   "microdoppler_drone.json",
   "impairments.json",
   "materials.json",
-  "primitives.json"
+  "primitives.json",
+  "frames.json"
  ]
 }
