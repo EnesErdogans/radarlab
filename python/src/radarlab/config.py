@@ -77,6 +77,9 @@ class RadarConfig:
     tx_power_dbm, tx_gain_dbi, rx_gain_dbi, noise_figure_db, system_loss_db :
         radar-equation parameters for ``amplitude_mode='physical'``.
     name : free-text label.
+    polarization : optional ``{"tx": [3], "rx": [3]}`` unit E-field vectors in the radar
+        frame M (brief Rev 2 §R2.3, docs/design/3d.md §2.5). ``None`` = default linear
+        horizontal ê_tx = ê_rx = x_M = [1, 0, 0]; the default is not serialised.
     """
 
     fc: float = 77e9
@@ -99,6 +102,7 @@ class RadarConfig:
     noise_figure_db: float = 15.0
     system_loss_db: float = 3.0
     name: str = "custom"
+    polarization: dict | None = None
 
     # ------------------------------------------------------------------ init
     def __post_init__(self) -> None:
@@ -108,6 +112,17 @@ class RadarConfig:
             self.tx_pos_z = _as_pos(self.tx_pos_z, self.tx_pos.size)
         if self.rx_pos_z is not None:
             self.rx_pos_z = _as_pos(self.rx_pos_z, self.rx_pos.size)
+        if self.polarization is not None:
+            pol = {}
+            for key in ("tx", "rx"):
+                e = np.asarray(self.polarization.get(key, [1.0, 0.0, 0.0]), float)
+                if e.shape != (3,) or not np.linalg.norm(e) > 0:
+                    raise ValueError(f"polarization.{key} must be a non-zero 3-vector")
+                pol[key] = (e / np.linalg.norm(e)).tolist()
+            unknown = set(self.polarization) - {"tx", "rx"}
+            if unknown:
+                raise ValueError(f"unknown polarization keys {sorted(unknown)}")
+            self.polarization = None if pol["tx"] == pol["rx"] == [1.0, 0.0, 0.0] else pol
         self.n_samples = int(self.n_samples)
         self.n_chirps = int(self.n_chirps)
         if self.iq_mode not in ("complex", "real"):
@@ -272,7 +287,7 @@ class RadarConfig:
         "frame_period": "framePeriod", "iq_mode": "iqMode",
         "tx_power_dbm": "txPowerDbm", "tx_gain_dbi": "txGainDbi",
         "rx_gain_dbi": "rxGainDbi", "noise_figure_db": "noiseFigureDb",
-        "system_loss_db": "systemLossDb", "name": "name",
+        "system_loss_db": "systemLossDb", "name": "name", "polarization": "polarization",
     }
 
     def to_dict(self, camel: bool = True) -> dict[str, Any]:
@@ -292,6 +307,16 @@ class RadarConfig:
         inv = {v: k for k, v in cls._CAMEL.items()}
         kw = {inv.get(k, k): v for k, v in d.items()}
         return cls(**kw)
+
+    @property
+    def pol_tx(self) -> np.ndarray:
+        """TX polarization unit vector in M (default [1, 0, 0])."""
+        return np.array(self.polarization["tx"] if self.polarization else [1.0, 0.0, 0.0])
+
+    @property
+    def pol_rx(self) -> np.ndarray:
+        """RX polarization unit vector in M (default [1, 0, 0])."""
+        return np.array(self.polarization["rx"] if self.polarization else [1.0, 0.0, 0.0])
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict())
