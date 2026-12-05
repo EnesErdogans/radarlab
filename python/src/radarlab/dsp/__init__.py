@@ -12,6 +12,7 @@ from .doa import (tdm_phase, tdm_compensate, steering_vector, azimuth_ula, UlaSe
                   music_spectrum, bartlett_spectrum, doa_spectrum, find_peaks_1d,
                   estimate_elevation, range_angle_map)
 from .pointcloud import point_cloud, estimate_azimuth, POINT_DTYPE
-from .microdoppler import slow_time, spectrogram, Spectrogram, doppler_extent
+from .microdoppler import (slow_time, spectrogram, Spectrogram, doppler_extent, slow_time_times, frames_contiguous,
+                           blade_alias_check, MicroDopplerWarning)
 
 __all__ = [n for n in dir() if not n.startswith("_")]

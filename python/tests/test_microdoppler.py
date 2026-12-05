@@ -31,16 +31,69 @@ def test_blade_tip_doppler_extent():
     assert abs(-vlo * to_f - f_max) <= df
 
 
-def test_drone_vs_bird_spread():
+def test_drone_vs_bird_spread_3d():
+    """S2-F9: 3-D drone vs bird seen at a non-trivial aspect (45° azimuth of the flight path, 15°
+    elevation). The bird's spectrogram extent matches its analytic wing radial velocities within one
+    bin, and the drone's blade extent is several times larger."""
+    from radarlab.scene3d import Scene3D
+    from radarlab.targets import from_spec
     cfg = rl.micro_doppler_24ghz()
-    drone = rl.Drone((0, 20, 0), rpm=5000, body_rcs=0.05, blade_rcs=0.02)
-    bird = rl.Bird((0, 20, 0), velocity=(0, 0.5, 0), flap_freq=8.0, body_rcs=0.02)
-    _, sd = _spec(drone, 6)
-    _, sb = _spec(bird, 6)
-    wd = np.diff(dsp.doppler_extent(sd, -25))[0]
-    wb = np.diff(dsp.doppler_extent(sb, -25))[0]
-    assert wd > 5 * wb
-    assert wb < 10.0
+    h = 1.0
+    el = np.deg2rad(15)
+    p0 = [0.0, 20 * np.cos(el), h + 20 * np.sin(el)]
+    v = [4 * np.sin(np.pi / 4), -4 * np.cos(np.pi / 4), 0.0]
+    bird = {"class": "bird", "seed": 3, "trajectory": {"type": "cv", "p0": p0, "v0": v}, "params": {"mass": 0.6}}
+    drone = {"class": "drone", "seed": 3, "trajectory": {"type": "cv", "p0": p0, "v0": v}}
+    mount = {"position": [0, 0, h]}
+    out = {}
+    for name, spec in (("bird", bird), ("drone", drone)):
+        n_fr = 40 if name == "bird" else 4
+        sc = Scene3D([spec], mount=mount)
+        frames = [dsp.range_fft(rl.synthesize_cube(cfg, sc, i * cfg.frame_period, noise=False)) for i in range(n_fr)]
+        rb = int(round(20 / cfg.range_resolution))
+        y = sum(dsp.slow_time(frames, b, 0, cfg) for b in (rb - 1, rb, rb + 1))
+        sp = dsp.spectrogram(y, 1 / cfg.te, cfg.wavelength, nperseg=1024 if name == "bird" else 64,
+                             noverlap=768 if name == "bird" else 48)
+        out[name] = (sp, dsp.doppler_extent(sp, -40.0))
+    tg = from_spec(bird)
+    t = np.linspace(0, 40 * cfg.frame_period, 2000)
+    s = tg.samples(t, rl.MountPose([0, 0, h]), cfg.fc)
+    vr = np.sum(s.pos * s.vel, -1) / np.linalg.norm(s.pos, axis=-1)
+    sp, (lo, hi) = out["bird"]
+    dv = sp.velocity[1] - sp.velocity[0]
+    assert np.ptp(vr) > 2.0                                      # real wing spread at this aspect
+    assert lo >= vr.min() - 1.5 * dv and hi <= vr.max() + 1.5 * dv  # no energy beyond the kinematics
+    assert hi - lo > 1.0                                         # wing micro-Doppler visible (not ≈ 0)
+    wd = np.diff(out["drone"][1])[0]
+    assert wd > 5 * (hi - lo)
+
+
+def test_spectrogram_true_time_axis_with_gaps():
+    """S2-F7: a 1 Hz tone-phase modulation sampled in frames with frame_period = 10·M·Te reads 1.0 s
+    (±5 %) on the true time axis; concatenating without times warns."""
+    cfg = rl.micro_doppler_24ghz().replace(n_chirps=64)
+    cfg = cfg.replace(frame_period=10 * cfg.n_chirps * cfg.te)
+    n_fr = 200
+    t = dsp.slow_time_times(cfg, n_fr)
+    # Doppler f_D = 8 kHz·sin(2π·1 Hz·t): phase φ = −(8000/1 Hz)·cos(2πt) (exact on the gapped grid)
+    ph = -8000.0 / 1.0 * np.cos(2 * np.pi * t)
+    y = np.exp(1j * ph)
+    frames = [y[i * cfg.n_chirps:(i + 1) * cfg.n_chirps][None, :, None] for i in range(n_fr)]
+    with pytest.warns(dsp.MicroDopplerWarning):
+        dsp.slow_time(frames, 0, 0, cfg)
+    ys, ts = dsp.slow_time(frames, 0, 0, cfg, return_times=True)
+    np.testing.assert_allclose(ts, t)
+    sp = dsp.spectrogram(ys, 1 / cfg.te, cfg.wavelength, nperseg=64, noverlap=0, times=ts)
+    ok = sp.coverage > 0.99
+    f_peak = sp.freq[np.argmax(sp.power, axis=0)]
+    tt, ff = sp.times[ok], f_peak[ok]
+    # the Doppler track repeats with the true 1 s period
+    P = np.arange(0.3, 2.0, 0.001)
+    amp = [abs(np.sum((ff - ff.mean()) * np.exp(-2j * np.pi * tt / p))) for p in P]
+    period = P[int(np.argmax(amp))]
+    assert period == pytest.approx(1.0, rel=0.05)
+    assert sp.times[-1] == pytest.approx(t[-1], abs=cfg.frame_period)
+    assert np.all(sp.coverage[~ok] < 0.99)
 
 
 @pytest.mark.parametrize("n_blades", [2, 3, 4, 5])
