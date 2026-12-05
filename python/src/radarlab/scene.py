@@ -27,6 +27,7 @@ Models
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+import warnings
 from dataclasses import dataclass
 from typing import Iterable, Sequence
 
@@ -100,6 +101,14 @@ class Scatterers:
                           self.label[idx], None if self.seg is None else self.seg[idx])
 
 
+def _deprecated_rcs_total(v, default: float, name: str) -> float:
+    if v is None:
+        return default
+    warnings.warn(f"{name}(rcs_total=...) is deprecated (docs/design/3d.md §6.6): use the 3-D material model "
+                  "(radarlab.targets) and rcsScaleDb", DeprecationWarning, stacklevel=3)
+    return float(v)
+
+
 def _t1d(t: ArrayLike) -> np.ndarray:
     return np.atleast_1d(np.asarray(t, dtype=float)).reshape(-1)
 
@@ -138,6 +147,9 @@ class BodyTarget(Target):
         self.p0 = _vec3(position)
         self.v0 = _vec3(velocity)
         self.a = _vec3(accel)
+        if heading is not None and not isinstance(self, PointTarget):
+            warnings.warn("BodyTarget(heading=...) is deprecated (docs/design/3d.md §6.6): use a TargetSpec attitude "
+                          "(radarlab.targets.from_spec)", DeprecationWarning, stacklevel=3)
         if heading is None:
             heading = float(np.arctan2(self.v0[0], self.v0[1])) if np.hypot(*self.v0[:2]) > 0 else 0.0
         self.heading = float(heading)
@@ -218,10 +230,11 @@ class Car(BodyTarget):
 
     def __init__(self, position: ArrayLike, velocity: ArrayLike = (0, 0, 0),
                  length: float = 4.5, width: float = 1.8, height: float = 1.5,
-                 rcs_total: float = 10.0, wheels: bool = False, wheel_radius: float = 0.32,
+                 rcs_total: float | None = None, wheels: bool = False, wheel_radius: float = 0.32,
                  accel: ArrayLike = (0, 0, 0), heading: float | None = None,
                  seed: int | None = 0) -> None:
         super().__init__(position, velocity, accel, heading, seed)
+        rcs_total = _deprecated_rcs_total(rcs_total, 10.0, "Car")
         L, W, H = length, width, height
         pts = [(0, -L / 2, 0.5, 0.30), (0, L / 2, 0.5, 0.20),
                (-W / 2, -L / 2, 0.6, 0.10), (W / 2, -L / 2, 0.6, 0.10),
@@ -284,11 +297,12 @@ class Pedestrian(BodyTarget):
     """
 
     def __init__(self, position: ArrayLike, velocity: ArrayLike = (0, 1.4, 0),
-                 height: float = 1.8, rcs_total: float = 1.0,
+                 height: float = 1.8, rcs_total: float | None = None,
                  arm_swing: float = 0.5, leg_swing: float = 0.45,
                  accel: ArrayLike = (0, 0, 0), heading: float | None = None,
                  seed: int | None = 0) -> None:
         super().__init__(position, velocity, accel, heading, seed)
+        rcs_total = _deprecated_rcs_total(rcs_total, 1.0, "Pedestrian")
         self.height = height
         self.ht = 0.53 * height
         v_rel = self.speed / self.ht
@@ -383,6 +397,9 @@ class Drone(BodyTarget):
         self.direction = np.where(np.arange(self.n_rotors) % 2 == 0, 1.0, -1.0)
         if blade_model not in ("line", "points"):
             raise ValueError("blade_model must be 'line' or 'points'")
+        if blade_model == "points":
+            warnings.warn("Drone(blade_model='points') is deprecated (docs/design/3d.md §6.6): use the 3-D drone "
+                          "(radarlab.targets, blade primitives)", DeprecationWarning, stacklevel=2)
         self.blade_model = blade_model
         ell = blade_length - blade_root
         if points_per_blade is None:
