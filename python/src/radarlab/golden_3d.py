@@ -212,7 +212,7 @@ def _target_case(spec, f, mnt) -> dict[str, Any]:
                 f"golden case {spec['class']}: occlusion too close to a box edge"
     p, v, R, w = tg.body_state(t)
     return {"spec": spec, "fc": f, "mount": mnt["mount"], "polarization": mnt["polarization"], "times": TIMES_3D,
-            "tOcc": t_occ, "visibilityMargin": margin,
+            "tOcc": t_occ, "visibilityMargin": margin if np.isfinite(margin) else None,
             "body": {"p": _l(p), "v": _l(v), "R_WB": _l(R), "omegaW": _l(w)},
             "primitives": [{"name": pr.spec.get("name", pr.spec["kind"]), "kind": pr.spec["kind"],
                             "dims": {k: v for k, v in pr.spec.items() if k not in ("name", "kind")},
@@ -231,7 +231,7 @@ def case_targets3d() -> dict[str, Any]:
                            "amplitude a = sign*sqrt(sigma*10^(rcsScaleDb/10))*m*V*O (sign = sign of the sinc product in sigma_PEC), "
                            "self-visibility V per time and box occlusion O (true = occluded) evaluated once at tOcc. Inputs "
                            "come from shared/targets.json and shared/gait_boulic.json.",
-            "cases": cases, "tolerances": {"rel": 1e-10, "abs": 1e-12, "binary": "exact"}}
+            "cases": cases, "notes": {"visibilityMargin": "smallest distance of any binary decision from its threshold; null = the case has no binary decision (iso/sphere/ellipsoid only)"}, "tolerances": {"rel": 1e-10, "abs": 1e-12, "binary": "exact"}}
 
 
 # ------------------------------------------------------------------ M4: scene3d_cube.json, microdoppler_drone.json

@@ -210,6 +210,11 @@ def main() -> None:
         "segments": {"unit": "fraction of H", "thigh": THIGH, "shank": SHANK, "ankleHeight": ANKLE_H, "hipHeight": HIP_H,
                      "hipWidth": HIP_W, "shoulderWidth": 0.259, "shoulderHeight": 0.818, "headCentre": 0.936,
                      "upperArm": 0.186, "forearmHand": 0.254, "HT": HT},
+        "contactModel": {"unit": "fraction of duty (support fraction)", "heelRockerEnd": 0.12, "forefootStart": 0.65,
+                         "heelOffset": list(HEEL * 1.8), "ballOffset": list(BALL * 1.8), "offsetsFor": "H = 1.8 m, (y, z) "
+                         "relative to the ankle in the foot frame Rx(gamma)",
+                         "contactPoint": "heel on [0, heelRockerEnd), ankle (foot flat) on [heelRockerEnd, forefootStart), "
+                                         "ball on [forefootStart, 1) of the support phase"},
         "derived": {str(rv): {k: des[rv][k] for k in ("tc", "duty", "footFlat", "stride", "hipDrop", "vertAmp", "minKneeStance", "swingClampedSamples")}
                     for rv in RV_BP},
         "channels": {n: [fit(des[rv]["channels"][n], des[rv]["weight"] if n in LEG else None) for rv in RV_BP]
