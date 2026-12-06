@@ -7,7 +7,7 @@ Each scheduled session: clone the repo, read `docs/PROJECT_BRIEF.md`, this file,
 - [x] 0.2 (2026-12-06: Enes approved running all agents to build a real, verifiable 3-D system) Enes reviews `docs/audit/SUMMARY.md`; then fix round (each fix with a test that would have caught it) and the 3-D roadmap.
 
 ## Scheduled execution order (every 4 h, see docs/audit/PLAN.md)
-G1v → G2 → G3 → G4 → G5 → G6 → E1 → E2 → E3 → A5 → B2 → B3 → C1-rev (paper fixes from audit S4-F3/F9 + 3-D results) → C3 → C2 → D1 → D2. Remaining audit minors are fixed inside the phase that owns their file. Rule: every feature is closed only with (a) a test against independent theory, literature numbers or real data, (b) Python↔web golden parity, (c) an independent reviewer pass.
+G5a (web 3-D scene view first: three.js orbit view of radar, mount, ground plane, 3-D targets with their real primitives, beams/FOV, detections & tracks in 3-D) ∥ G2 → G3 → G4 → G5b (rest of G5) → G1v → G6 → E1 → E2 → E3 → A5 → B2 → B3 → C1-rev (paper fixes from audit S4-F3/F9 + 3-D results) → C3 → C2 → D1 → D2. Remaining audit minors are fixed inside the phase that owns their file. Rule: every feature is closed only with (a) a test against independent theory, literature numbers or real data, (b) Python↔web golden parity, (c) an independent reviewer pass.
 
 ## Phase G — 2-D → 3-D migration (approved by Enes; starts right after 0.1, see docs/audit/PLAN.md)
 - [x] G0 Design doc docs/design/3d.md + brief Revision 2 (conventionVersion 3)
@@ -17,7 +17,8 @@ G1v → G2 → G3 → G4 → G5 → G6 → E1 → E2 → E3 → A5 → B2 → B3
 - [ ] G2 Radar mounting pose + ground plane (true two-ray multipath, grazing-angle clutter)
 - [ ] G3 Az/el element patterns, 2-D virtual arrays, joint az/el DoA, 3-D point cloud
 - [ ] G4 3-D EKF tracker (R, θ, φ, v_r)
-- [ ] G5 Web 3-D scene view (three.js), side view, 3-D target editor
+- [ ] G5a (FIRST, Enes 2026-12-06: "directly 3-D simulation") three.js 3-D scene: orbit camera, ground grid, radar with mount pose + FOV/beam cones, every 3-D target drawn from its actual emitted primitives (rotors spinning, wings flapping, limbs moving), point cloud & tracks in 3-D, truth vs measured; side view; runs alongside the existing panels
+- [ ] G5b Web 3-D scene view (three.js), side view, 3-D target editor
 - [ ] G6 Golden v3, validation report, README and paper updates
 
 ## Phase A — review fixes and parity
