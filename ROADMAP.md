@@ -4,7 +4,10 @@ Each scheduled session: clone the repo, read `docs/PROJECT_BRIEF.md`, this file,
 
 ## Phase 0 — audit round 2 (FIRST, before any other item)
 - [x] 0.1 Specialist audit S1–S7 + independent test agent T1 per `docs/audit/PLAN.md` (professor's findings, 2-D/geometry errors). Findings only, no code changes.
-- [ ] 0.2 Enes reviews `docs/audit/SUMMARY.md`; then fix round (each fix with a test that would have caught it) and the 3-D roadmap.
+- [x] 0.2 (2026-12-06: Enes approved running all agents to build a real, verifiable 3-D system) Enes reviews `docs/audit/SUMMARY.md`; then fix round (each fix with a test that would have caught it) and the 3-D roadmap.
+
+## Scheduled execution order (every 4 h, see docs/audit/PLAN.md)
+G1v → G2 → G3 → G4 → G5 → G6 → E1 → E2 → E3 → A5 → B2 → B3 → C1-rev (paper fixes from audit S4-F3/F9 + 3-D results) → C3 → C2 → D1 → D2. Remaining audit minors are fixed inside the phase that owns their file. Rule: every feature is closed only with (a) a test against independent theory, literature numbers or real data, (b) Python↔web golden parity, (c) an independent reviewer pass.
 
 ## Phase G — 2-D → 3-D migration (approved by Enes; starts right after 0.1, see docs/audit/PLAN.md)
 - [x] G0 Design doc docs/design/3d.md + brief Revision 2 (conventionVersion 3)
